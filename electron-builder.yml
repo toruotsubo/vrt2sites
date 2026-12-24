@@ -1,0 +1,22 @@
+appId: com.vrt2sites.app
+productName: vrt2sites
+directories:
+  buildResources: build
+  output: dist
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!tests/*'
+  - '!doc/*'
+  - '!electron.vite.config.*'
+  - '!tsconfig*.json'
+win:
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
