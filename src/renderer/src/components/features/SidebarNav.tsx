@@ -361,10 +361,10 @@ export function SidebarNav({
                   id="setting-max-pages"
                   type="number"
                   min={1}
-                  max={500}
+                  max={2000}
                   disabled={isBusy}
                   value={settings.maxPages}
-                  onChange={(e) => updateNumberSetting('maxPages', e.target.value, 1, 500)}
+                  onChange={(e) => updateNumberSetting('maxPages', e.target.value, 1, 2000)}
                 />
               </div>
               <div className="space-y-2">
