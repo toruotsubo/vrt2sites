@@ -16,7 +16,7 @@ files:
   - '!**/.vscode/*'
   - '!src/*'
   - '!tests/*'
-  - '!doc/*'
+  - '!docs/*'
   - '!scripts/*'
   - '!electron.vite.config.*'
   - '!tsconfig*.json'
