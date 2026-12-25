@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx tests/core.test.ts",
     "licenses": "node scripts/generate-third-party-licenses.mjs",
-    "package:win": "npm run licenses && npm run build && electron-builder --win"
+    "package:win": "npm run licenses && npm run build && electron-builder --win",
+    "package:store": "node scripts/package-store.mjs"
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.1.3",

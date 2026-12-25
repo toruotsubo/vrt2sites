@@ -18,6 +18,9 @@ files:
   - '!tests/*'
   - '!docs/*'
   - '!scripts/*'
+  - '!.env*'
+  - '!*.pfx'
+  - '!*.p12'
   - '!electron.vite.config.*'
   - '!tsconfig*.json'
 win:
@@ -28,3 +31,10 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   license: LICENSE
+appx:
+  applicationId: vrt2sites
+  displayName: vrt2sites
+  backgroundColor: '#0f172a'
+  languages:
+    - en-US
+    - ja-JP

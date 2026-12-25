@@ -2,6 +2,11 @@ node_modules/
 out/
 dist/
 .vrt-test-output/
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
 *.tsbuildinfo
 *.log
 .DS_Store

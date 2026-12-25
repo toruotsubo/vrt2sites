@@ -65,6 +65,7 @@ npm run dev
 | `npm test` | ユニットテストを実行（`tests/core.test.ts`） |
 | `npm run licenses` | ランタイム依存パッケージから `THIRD-PARTY-LICENSES.txt` を生成 |
 | `npm run package:win` | ライセンス生成・ビルド後にWindows向けインストーラー（NSIS）およびポータブル版を生成（`dist/` に出力） |
+| `npm run package:store` | `.env` の設定を読み込み Microsoft Store 向けパッケージ（`.appx`）を生成（`dist/` に出力） |
 
 ## 使い方
 
