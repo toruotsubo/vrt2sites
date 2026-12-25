@@ -4,7 +4,20 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { PNG } from 'pngjs'
+import {
+  getMessages,
+  resolveLocaleFromPreference,
+  setLocale,
+  t
+} from '../src/locales'
 import { formatBrowserError, formatHttpStatusError, stripRawErrorNoise } from '../src/shared/errorMapper'
+import {
+  buildJsonAlignedRows,
+  getRowId,
+  parsePagesJson,
+  resolveRelativeSiteUrl,
+  SAMPLE_PAGES_JSON
+} from '../src/shared/pagesJson'
 import {
   alignCrawledPages,
   extractBaseDirectory,
@@ -170,6 +183,119 @@ function runUnitTests(): void {
     stripRawErrorNoise("Error invoking remote method 'vrt:crawl': Error: 比較元サイトへの接続に失敗しました"),
     '比較元サイトへの接続に失敗しました'
   )
+
+  // 7. Pages JSON parsing, validation, relative URL resolution & row building
+  const parsedPages = parsePagesJson(
+    JSON.stringify({
+      pages: [
+        {
+          path: 'about#section',
+          name: 'about_menu',
+          devices: ['sp'],
+          actions: [
+            { type: 'click', selector: '.menu-btn' },
+            { type: 'waitForSelector', selector: '.drawer.open', state: 'visible', timeoutMs: 5000 },
+            { type: 'wait', ms: 200 }
+          ]
+        },
+        {
+          path: '/form?tab=1',
+          actions: [
+            { type: 'hover', selector: '.nav-item' },
+            { type: 'fill', selector: '#name', value: 'Alice' },
+            { type: 'selectOption', selector: '#role', value: 'admin' },
+            { type: 'press', key: 'Escape' },
+            { type: 'scrollTo', y: 400 }
+          ]
+        }
+      ]
+    })
+  )
+  assert.equal(parsedPages.length, 2)
+  assert.equal(parsedPages[0].path, '/about')
+  assert.deepEqual(parsedPages[0].devices, ['sp'])
+  assert.equal(parsedPages[1].path, '/form?tab=1')
+  assert.deepEqual(parsedPages[1].devices, ['pc', 'sp'])
+
+  assert.throws(() => parsePagesJson('{invalid'), /構文エラー/)
+  assert.throws(() => parsePagesJson(JSON.stringify({ pages: [] })), /1件以上/)
+  assert.throws(
+    () => parsePagesJson(JSON.stringify({ pages: [{ path: 'https://example.com/a' }] })),
+    /相対パス/
+  )
+  assert.throws(
+    () =>
+      parsePagesJson(
+        JSON.stringify({ pages: [{ path: '/', actions: [{ type: 'eval', code: '1+1' }] }] })
+      ),
+    /未対応/
+  )
+  assert.throws(
+    () => parsePagesJson(JSON.stringify({ pages: [{ path: '/', actions: [{ type: 'scrollTo' }] }] })),
+    /selector または y/
+  )
+
+  assert.equal(
+    resolveRelativeSiteUrl('http://dev.local/siteA/', '/about?x=1'),
+    'http://dev.local/siteA/about?x=1'
+  )
+  assert.equal(
+    resolveRelativeSiteUrl('http://dev.local/siteA/index.html', '/'),
+    'http://dev.local/siteA/'
+  )
+
+  const jsonRows1 = buildJsonAlignedRows(parsedPages, 'https://a.example.com/', 'https://b.example.com/', [])
+  assert.equal(jsonRows1.length, 2)
+  assert.equal(jsonRows1[0].pc.status, 'skipped')
+  assert.equal(jsonRows1[0].sp.status, 'pending')
+  assert.equal(jsonRows1[0].siteA?.fullUrl, 'https://a.example.com/about')
+  const jsonRows2 = buildJsonAlignedRows(parsedPages, 'https://a.example.com/', 'https://b.example.com/', jsonRows1)
+  assert.notEqual(getRowId(jsonRows1[0]), getRowId(jsonRows2[0]))
+
+  const sampleParsed = parsePagesJson(SAMPLE_PAGES_JSON)
+  assert.equal(sampleParsed.length, 3)
+  assert.equal(sampleParsed[0].name, 'top_pc_megamenu')
+  assert.equal(sampleParsed[1].name, 'top_sp_menu_open')
+  assert.equal(sampleParsed[2].name, 'contact_filled')
+
+  // 8. i18n locale resolution, key parity & English translations
+  assert.equal(resolveLocaleFromPreference('auto', 'ja'), 'ja')
+  assert.equal(resolveLocaleFromPreference('auto', 'ja-JP'), 'ja')
+  assert.equal(resolveLocaleFromPreference('auto', 'en-US'), 'en')
+  assert.equal(resolveLocaleFromPreference('auto', 'fr-FR'), 'en')
+  assert.equal(resolveLocaleFromPreference('auto', 'zh-CN'), 'en')
+  assert.equal(resolveLocaleFromPreference('auto', ''), 'en')
+  assert.equal(resolveLocaleFromPreference('ja', 'en-US'), 'ja')
+  assert.equal(resolveLocaleFromPreference('en', 'ja-JP'), 'en')
+
+  function collectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
+    return Object.keys(obj)
+      .sort()
+      .flatMap((k) => {
+        const val = obj[k]
+        const fullKey = prefix ? `${prefix}.${k}` : k
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          return collectKeys(val as Record<string, unknown>, fullKey)
+        }
+        return [fullKey]
+      })
+  }
+  assert.deepEqual(
+    collectKeys(getMessages('ja') as unknown as Record<string, unknown>),
+    collectKeys(getMessages('en') as unknown as Record<string, unknown>),
+    'Locale files ja.json and en.json must have identical keys'
+  )
+
+  setLocale('en')
+  try {
+    assert.equal(t('nav.startVrt'), 'Start VRT')
+    assert.equal(t('settings.languageAuto'), 'Auto')
+    assert.equal(t('settings.languageJa'), '日本語')
+    assert.equal(t('settings.languageEn'), 'English')
+    assert.throws(() => parsePagesJson('{invalid'), /Invalid JSON syntax/)
+  } finally {
+    setLocale('ja')
+  }
 
   console.log('[PASS] Unit tests succeeded')
 }
@@ -631,12 +757,155 @@ async function runUltraTallSpPageTest(): Promise<void> {
   }
 }
 
+async function runJsonPagesAndActionsTest(): Promise<void> {
+  const interactiveHtmlA = `<!doctype html>
+  <html>
+    <head>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>Interactive Page</title>
+      <style>
+        body { margin: 0; background: #ffffff; font-family: sans-serif; padding: 20px; }
+        #drawer { display: none; width: 300px; height: 220px; background: #16a34a; color: #fff; }
+        #drawer.open { display: block; }
+        #hover-box { width: 200px; height: 80px; background: #e2e8f0; }
+        #hover-box:hover { background: #2563eb; }
+        #result { margin-top: 16px; width: 200px; height: 80px; background: #ffffff; }
+        #result.filled { background: #9333ea; }
+      </style>
+    </head>
+    <body>
+      <button id="menu-btn" type="button">Menu</button>
+      <div id="drawer">Drawer Menu A</div>
+      <div id="hover-box">Hover me</div>
+      <input id="name-input" type="text" />
+      <select id="plan-select">
+        <option value="free">Free</option>
+        <option value="pro">Pro</option>
+      </select>
+      <div id="result"></div>
+      <script>
+        document.getElementById('menu-btn').addEventListener('click', () => {
+          document.getElementById('drawer').classList.add('open');
+        });
+        function syncForm() {
+          const val = document.getElementById('name-input').value;
+          const plan = document.getElementById('plan-select').value;
+          if (val === 'tester' && plan === 'pro') {
+            document.getElementById('result').classList.add('filled');
+          }
+        }
+        document.getElementById('name-input').addEventListener('input', syncForm);
+        document.getElementById('plan-select').addEventListener('change', syncForm);
+      </script>
+    </body>
+  </html>`
+
+  const interactiveHtmlB = interactiveHtmlA.replace('background: #16a34a', 'background: #dc2626')
+
+  const srvA = await startMockServer({ '/': interactiveHtmlA })
+  const srvB = await startMockServer({ '/': interactiveHtmlB })
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vrt2sites-json-'))
+
+  try {
+    const siteA = {
+      url: `http://127.0.0.1:${srvA.port}/`,
+      useBasicAuth: false,
+      username: '',
+      password: ''
+    }
+    const siteB = {
+      url: `http://127.0.0.1:${srvB.port}/`,
+      useBasicAuth: false,
+      username: '',
+      password: ''
+    }
+
+    const pages = parsePagesJson(
+      JSON.stringify({
+        pages: [
+          {
+            path: '/',
+            name: 'sp_menu_open',
+            devices: ['sp'],
+            actions: [
+              { type: 'click', selector: '#menu-btn' },
+              { type: 'waitForSelector', selector: '#drawer.open' },
+              { type: 'wait', ms: 100 }
+            ]
+          },
+          {
+            path: '/',
+            name: 'pc_form_state',
+            devices: ['pc'],
+            actions: [
+              { type: 'fill', selector: '#name-input', value: 'tester' },
+              { type: 'selectOption', selector: '#plan-select', value: 'pro' },
+              { type: 'hover', selector: '#hover-box' },
+              { type: 'wait', ms: 100 }
+            ]
+          }
+        ]
+      })
+    )
+
+    // Simulate JSON loaded BEFORE entering URLs (empty URLs passed to buildJsonAlignedRows)
+    const rows = buildJsonAlignedRows(pages, '', '', [])
+
+    const res = await runVrtComparison(
+      {
+        siteA,
+        siteB,
+        rows,
+        outputDir,
+        settings: { ...DEFAULT_VRT_SETTINGS, pageTimeoutMs: 15000 }
+      },
+      () => undefined,
+      new AbortController().signal
+    )
+
+    // Row 0 (sp_menu_open): PC skipped, SP NG (green drawer vs red drawer)
+    assert.equal(res.rows[0].pc.status, 'skipped')
+    assert.equal(res.rows[0].sp.status, 'ng')
+    assert.equal(res.rows[0].siteA?.title, 'Interactive Page')
+
+    // Row 1 (pc_form_state): PC OK (both purple filled + blue hovered), SP skipped
+    assert.equal(res.rows[1].pc.status, 'ok')
+    assert.equal(res.rows[1].sp.status, 'skipped')
+
+    const files = await fs.readdir(res.screenshotsDir)
+    assert.ok(files.includes('sp_menu_open_sp_diff.png'), `Missing sp_menu_open_sp_diff.png: ${files.join(', ')}`)
+    assert.ok(files.includes('pc_form_state_pc.png'), `Missing pc_form_state_pc.png: ${files.join(', ')}`)
+
+    // Confirm form action actually rendered purple #result.filled in pc_form_state_pc.png
+    const pcPng = PNG.sync.read(await fs.readFile(path.join(res.screenshotsDir, 'pc_form_state_pc.png')))
+    let foundPurple = false
+    for (let i = 0; i < pcPng.data.length; i += 4) {
+      if (pcPng.data[i] > 120 && pcPng.data[i] < 170 && pcPng.data[i + 1] < 80 && pcPng.data[i + 2] > 200) {
+        foundPurple = true
+        break
+      }
+    }
+    assert.equal(foundPurple, true, 'Expected fill + selectOption action to turn #result purple')
+
+    const configContent = await fs.readFile(res.configPath, 'utf-8')
+    assert.ok(configContent.includes('sp_menu_open'), 'Expected custom page in vrt.config.ts')
+    assert.ok(configContent.includes('waitForSelector'), 'Expected actions in vrt.config.ts')
+
+    console.log('[PASS] JSON pages & Playwright actions (device filter + post-scroll execution) test succeeded')
+  } finally {
+    await fs.rm(outputDir, { recursive: true, force: true }).catch(() => undefined)
+    srvA.server.close()
+    srvB.server.close()
+  }
+}
+
 async function main(): Promise<void> {
   runUnitTests()
   await runEndToEndTest()
   await runSubdirectoryVirtualRootTest()
   await runScrollRevealAndFixedModeTest()
   await runUltraTallSpPageTest()
+  await runJsonPagesAndActionsTest()
 }
 
 main().catch((err) => {

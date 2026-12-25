@@ -2,7 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electr
 import { existsSync } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
-import { t } from '../locales'
+import {
+  resolveLocaleFromPreference,
+  setLocale,
+  t,
+  type LanguagePreference
+} from '../locales'
+import { parsePagesJson, SAMPLE_PAGES_JSON } from '../shared/pagesJson'
 import type { CrawlRequest, ProgressEvent, VrtRequest } from '../shared/types'
 import { checkAvailableBrowser } from './browser'
 import { crawlTwoSites } from './crawler'
@@ -154,8 +160,17 @@ function registerIpcHandlers(): void {
     return checkAvailableBrowser()
   })
 
+  ipcMain.handle('vrt:set-language', async (_event, preference: LanguagePreference) => {
+    const safePreference: LanguagePreference =
+      preference === 'ja' || preference === 'en' ? preference : 'auto'
+    const resolved = resolveLocaleFromPreference(safePreference, app.getLocale())
+    setLocale(resolved)
+    return resolved
+  })
+
   ipcMain.handle('vrt:select-output-dir', async () => {
     const result = await dialog.showOpenDialog(mainWindow ?? undefined!, {
+      defaultPath: app.getPath('documents'),
       properties: ['openDirectory', 'createDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) {
@@ -163,6 +178,37 @@ function registerIpcHandlers(): void {
     }
     authorizedOutputDir = path.resolve(result.filePaths[0])
     return result.filePaths[0]
+  })
+
+  ipcMain.handle('vrt:load-pages-json', async () => {
+    const result = await dialog.showOpenDialog(mainWindow ?? undefined!, {
+      defaultPath: app.getPath('documents'),
+      properties: ['openFile'],
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (result.canceled || result.filePaths.length === 0) {
+      return null
+    }
+    const filePath = result.filePaths[0]
+    const rawText = await fs.readFile(filePath, 'utf-8')
+    const pages = parsePagesJson(rawText)
+    return {
+      filePath,
+      fileName: path.basename(filePath),
+      pages
+    }
+  })
+
+  ipcMain.handle('vrt:save-sample-pages-json', async () => {
+    const result = await dialog.showSaveDialog(mainWindow ?? undefined!, {
+      defaultPath: path.join(app.getPath('documents'), 'pages.json'),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (result.canceled || !result.filePath) {
+      return null
+    }
+    await fs.writeFile(result.filePath, SAMPLE_PAGES_JSON, 'utf-8')
+    return result.filePath
   })
 
   ipcMain.handle('vrt:crawl', async (_event, request: CrawlRequest) => {
@@ -265,6 +311,7 @@ if (process.platform === 'win32') {
 }
 
 app.whenReady().then(() => {
+  setLocale(resolveLocaleFromPreference('auto', app.getLocale()))
   registerIpcHandlers()
   createWindow()
 

@@ -1,4 +1,4 @@
-vrt2sites v0.9.0 - Third-Party Software Licenses
+vrt2sites v1.0.0 - Third-Party Software Licenses
 
 This application incorporates open-source software components listed below.
 The Electron runtime and bundled Chromium/Node.js components are also covered

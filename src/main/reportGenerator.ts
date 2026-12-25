@@ -1,6 +1,7 @@
 import fs from 'fs/promises'
 import path from 'path'
-import { getMessages } from '../locales'
+import { getLocale, getMessages } from '../locales'
+import { getRowDisplayPath } from '../shared/pagesJson'
 import type { AlignedUrlRow, DeviceComparisonResult, SiteConfig, VrtSummary } from '../shared/types'
 
 interface HtmlReportInput {
@@ -43,6 +44,10 @@ function renderStatusCell(
     return `<span class="badge badge-err" title="${escapeHtml(result.error ?? '')}">${escapeHtml(labels.error)}</span>`
   }
 
+  if (result.status === 'skipped') {
+    return `<span class="badge badge-pending">${escapeHtml(labels.skipped)}</span>`
+  }
+
   return `<span class="badge badge-pending">${escapeHtml(labels.pending)}</span>`
 }
 
@@ -59,15 +64,20 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
       const rowClass = row.existsInBoth ? '' : 'row-unmatched'
       const titleA = row.siteA ? row.siteA.title || '-' : msg.onlyOneSide
       const titleB = row.siteB ? row.siteB.title || '-' : msg.onlyOneSide
+      const displayPath = getRowDisplayPath(row)
+      const actionNote =
+        row.actions && row.actions.length > 0
+          ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;">JSON (${row.actions.length} actions)</div>`
+          : ''
       const pcHtml = row.existsInBoth
-        ? renderStatusCell(row.pc, row.path, 'PC', msg)
+        ? renderStatusCell(row.pc, displayPath, 'PC', msg)
         : `<span class="badge badge-unmatched">-</span>`
       const spHtml = row.existsInBoth
-        ? renderStatusCell(row.sp, row.path, 'SP', msg)
+        ? renderStatusCell(row.sp, displayPath, 'SP', msg)
         : `<span class="badge badge-unmatched">-</span>`
 
       return `<tr class="${rowClass}">
-        <td class="col-path">${escapeHtml(row.path)}</td>
+        <td class="col-path">${escapeHtml(displayPath)}${actionNote}</td>
         <td>${escapeHtml(titleA)}</td>
         <td>${escapeHtml(titleB)}</td>
         <td class="col-status">${pcHtml}</td>
@@ -77,7 +87,7 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
     .join('\n')
 
   const html = `<!DOCTYPE html>
-<html lang="ja">
+<html lang="${escapeHtml(getLocale())}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />

@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  FileJson,
   FolderOpen,
   Loader2,
   Play,
@@ -11,7 +12,7 @@ import {
   Settings2,
   XCircle
 } from 'lucide-react'
-import { t } from '@locales/index'
+import { t, type LanguagePreference } from '@locales/index'
 import type { BrowserCheckResult, FixedElementsMode, ProgressEvent, VrtSettings } from '@shared/types'
 import { Badge } from '@renderer/components/ui/badge'
 import { Button } from '@renderer/components/ui/button'
@@ -35,6 +36,8 @@ interface SidebarNavProps {
   onSettingsChange: (next: VrtSettings) => void
   onFetchUrls: () => void
   onCancelCrawl: () => void
+  onLoadPagesJson: () => void
+  onDownloadSampleJson: () => void
   onStartVrt: () => void
   onCancelVrt: () => void
   onClear: () => void
@@ -58,6 +61,8 @@ export function SidebarNav({
   onSettingsChange,
   onFetchUrls,
   onCancelCrawl,
+  onLoadPagesJson,
+  onDownloadSampleJson,
   onStartVrt,
   onCancelVrt,
   onClear,
@@ -122,6 +127,30 @@ export function SidebarNav({
                 {t('nav.cancel')}
               </Button>
             )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={isBusy}
+              onClick={onLoadPagesJson}
+            >
+              <FileJson className="h-4 w-4" />
+              {t('nav.loadPagesJson')}
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t('nav.loadPagesJsonHint')}{' '}
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={onDownloadSampleJson}
+                className="inline font-medium text-primary underline underline-offset-2 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                {t('nav.downloadSampleJson')}
+              </button>
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -390,6 +419,32 @@ export function SidebarNav({
                 value={settings.pageTimeoutMs}
                 onChange={(e) => updateNumberSetting('pageTimeoutMs', e.target.value, 3000, 120000)}
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="setting-language" className="text-xs">
+                {t('settings.language')}
+              </Label>
+              <select
+                id="setting-language"
+                disabled={isBusy}
+                value={settings.language}
+                onChange={(e) =>
+                  onSettingsChange({
+                    ...settings,
+                    language: e.target.value as LanguagePreference
+                  })
+                }
+                className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <option value="auto">{t('settings.languageAuto')}</option>
+                <option value="ja">{t('settings.languageJa')}</option>
+                <option value="en">{t('settings.languageEn')}</option>
+              </select>
+            </div>
+
+            <div className="border-t pt-3 text-right text-[11px] text-muted-foreground">
+              {t('settings.version', { version: __APP_VERSION__ })}
             </div>
           </CardContent>
         )}

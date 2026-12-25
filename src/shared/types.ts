@@ -1,3 +1,5 @@
+import type { LanguagePreference, LocaleCode } from '../locales'
+
 export interface SiteConfig {
   url: string
   useBasicAuth: boolean
@@ -8,6 +10,7 @@ export interface SiteConfig {
 export type FixedElementsMode = 'keep' | 'unfix' | 'hide'
 
 export interface VrtSettings {
+  language: LanguagePreference
   pcWidth: number
   pcHeight: number
   spWidth: number
@@ -21,6 +24,7 @@ export interface VrtSettings {
 }
 
 export const DEFAULT_VRT_SETTINGS: VrtSettings = {
+  language: 'auto',
   pcWidth: 1280,
   pcHeight: 800,
   spWidth: 375,
@@ -28,8 +32,8 @@ export const DEFAULT_VRT_SETTINGS: VrtSettings = {
   colorThreshold: 0.1,
   maxDiffPercent: 0.1,
   maxPages: 100,
-  maxDepth: 3,
-  pageTimeoutMs: 30000,
+  maxDepth: 4,
+  pageTimeoutMs: 60000,
   fixedElementsMode: 'keep'
 }
 
@@ -42,7 +46,35 @@ export interface CrawledPage {
 
 export type DeviceType = 'pc' | 'sp'
 
-export type VrtDeviceStatus = 'pending' | 'ok' | 'ng' | 'error'
+export type VrtDeviceStatus = 'pending' | 'ok' | 'ng' | 'error' | 'skipped'
+
+export type PageAction =
+  | { type: 'click'; selector: string }
+  | { type: 'hover'; selector: string }
+  | { type: 'fill'; selector: string; value: string }
+  | { type: 'selectOption'; selector: string; value: string | string[] }
+  | { type: 'press'; key: string; selector?: string }
+  | { type: 'wait'; ms: number }
+  | {
+      type: 'waitForSelector'
+      selector: string
+      state?: 'attached' | 'detached' | 'visible' | 'hidden'
+      timeoutMs?: number
+    }
+  | { type: 'scrollTo'; selector?: string; y?: number }
+
+export interface PageDefinition {
+  path: string
+  name?: string
+  devices?: DeviceType[]
+  actions?: PageAction[]
+}
+
+export interface LoadPagesJsonResponse {
+  filePath: string
+  fileName: string
+  pages: PageDefinition[]
+}
 
 export interface DeviceComparisonResult {
   status: VrtDeviceStatus
@@ -57,7 +89,12 @@ export interface DeviceComparisonResult {
 }
 
 export interface AlignedUrlRow {
+  id?: string
   path: string
+  name?: string
+  source?: 'crawl' | 'json'
+  devices?: DeviceType[]
+  actions?: PageAction[]
   siteA: CrawledPage | null
   siteB: CrawledPage | null
   existsInBoth: boolean
@@ -125,7 +162,10 @@ export interface BrowserCheckResult {
 
 export interface Vrt2SitesApi {
   checkBrowser: () => Promise<BrowserCheckResult>
+  setLanguage: (preference: LanguagePreference) => Promise<LocaleCode>
   selectOutputDirectory: () => Promise<string | null>
+  loadPagesJson: () => Promise<LoadPagesJsonResponse | null>
+  saveSamplePagesJson: () => Promise<string | null>
   crawlSites: (request: CrawlRequest) => Promise<CrawlResponse>
   cancelCrawl: () => Promise<void>
   runVrt: (request: VrtRequest) => Promise<VrtResponse>

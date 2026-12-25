@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from '@locales/index'
+import { getRowDisplayPath } from '@shared/pagesJson'
 import type { AlignedUrlRow, DeviceType } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import {
@@ -85,7 +86,10 @@ export function DiffModal({ open, outputDir, row, device, onOpenChange }: DiffMo
       <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
-            {t('modal.title', { path: row?.path ?? '', device: deviceLabel })}
+            {t('modal.title', {
+              path: row ? getRowDisplayPath(row) : '',
+              device: deviceLabel
+            })}
           </DialogTitle>
           {result && result.diffPixels !== undefined && result.totalPixels !== undefined && (
             <DialogDescription>

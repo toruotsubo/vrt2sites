@@ -172,22 +172,6 @@ body {
   padding: 2em;
   border-radius: 0.5em;
 }
-.main section .images {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2em;
-  margin: 1em 0 0;
-}
-@media screen and (max-width: 750px) {
-  .main section .images {
-    display: flex;
-    flex-direction: column;
-  }
-}
-.main section .images figcaption {
-  margin: 0.5em 0 0;
-  font-size: 0.9em;
-}
 .main section section {
   margin: 4em 0;
 }

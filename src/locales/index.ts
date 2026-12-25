@@ -1,13 +1,34 @@
+import en from './en.json'
 import ja from './ja.json'
 
-export type LocaleCode = 'ja'
+export type LocaleCode = 'ja' | 'en'
+export type LanguagePreference = 'auto' | LocaleCode
 export type LocaleMessages = typeof ja
 
 const locales: Record<LocaleCode, LocaleMessages> = {
-  ja
+  ja,
+  en
 }
 
 let currentLocale: LocaleCode = 'ja'
+
+/**
+ * Resolves a user language preference ('auto' | 'ja' | 'en') to a concrete LocaleCode.
+ * In 'auto' mode, Japanese OS locales (e.g. 'ja', 'ja-JP') map to 'ja' and all others map to 'en'.
+ */
+export function resolveLocaleFromPreference(
+  preference: LanguagePreference,
+  systemLocale?: string
+): LocaleCode {
+  if (preference === 'ja' || preference === 'en') {
+    return preference
+  }
+  const normalized = (systemLocale ?? '').trim().toLowerCase()
+  if (normalized === 'ja' || normalized.startsWith('ja-') || normalized.startsWith('ja_')) {
+    return 'ja'
+  }
+  return 'en'
+}
 
 export function setLocale(locale: LocaleCode): void {
   if (locales[locale]) {

@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  FileJson,
   Globe2,
   Monitor,
   Search,
@@ -7,8 +8,10 @@ import {
   XCircle
 } from 'lucide-react'
 import { t } from '@locales/index'
+import { getRowId } from '@shared/pagesJson'
 import type { AlignedUrlRow, DeviceComparisonResult, DeviceType } from '@shared/types'
 import { cn } from '@renderer/lib/utils'
+import { Badge } from '@renderer/components/ui/badge'
 import { Button } from '@renderer/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@renderer/components/ui/card'
 import { Checkbox } from '@renderer/components/ui/checkbox'
@@ -19,10 +22,11 @@ interface UrlComparisonTableProps {
   isLoading: boolean
   isBusy: boolean
   canFetchFromEmpty: boolean
-  onToggleRow: (path: string, checked: boolean) => void
+  onToggleRow: (rowId: string, checked: boolean) => void
   onToggleAll: (checked: boolean) => void
   onOpenDiff: (row: AlignedUrlRow, device: DeviceType) => void
   onFetchUrls: () => void
+  onLoadPagesJson: () => void
 }
 
 function DeviceStatusIcons({
@@ -38,6 +42,25 @@ function DeviceStatusIcons({
   const isOk = result.status === 'ok'
   const isNg = result.status === 'ng'
   const isErr = result.status === 'error'
+  const isSkipped = result.status === 'skipped'
+
+  if (isSkipped) {
+    const skippedTitle = t('table.skippedTooltip', { device: deviceLabel })
+    return (
+      <div
+        title={skippedTitle}
+        aria-label={skippedTitle}
+        className="inline-flex items-center gap-1 rounded-md border border-dashed bg-muted/30 px-1.5 py-1 text-muted-foreground/50"
+      >
+        {device === 'pc' ? (
+          <Monitor className="mr-0.5 h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <Smartphone className="mr-0.5 h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        <span className="px-1 text-xs">—</span>
+      </div>
+    )
+  }
 
   const okTitle = isOk
     ? t('table.okTooltip', { device: deviceLabel, percent: result.diffPercent ?? 0 })
@@ -96,7 +119,8 @@ export function UrlComparisonTable({
   onToggleRow,
   onToggleAll,
   onOpenDiff,
-  onFetchUrls
+  onFetchUrls,
+  onLoadPagesJson
 }: UrlComparisonTableProps) {
   const matchedCount = rows.filter((r) => r.existsInBoth).length
   const selectedCount = rows.filter((r) => r.existsInBoth && r.checked).length
@@ -161,15 +185,26 @@ export function UrlComparisonTable({
               <h3 className="text-base font-semibold text-foreground">{t('table.emptyTitle')}</h3>
               <p className="text-sm text-muted-foreground">{t('table.emptyDescription')}</p>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!canFetchFromEmpty || isBusy}
-              onClick={onFetchUrls}
-            >
-              <Search className="h-4 w-4" />
-              {t('table.emptyCta')}
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!canFetchFromEmpty || isBusy}
+                onClick={onFetchUrls}
+              >
+                <Search className="h-4 w-4" />
+                {t('table.emptyCta')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isBusy}
+                onClick={onLoadPagesJson}
+              >
+                <FileJson className="h-4 w-4" />
+                {t('table.emptyJsonCta')}
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -184,10 +219,13 @@ export function UrlComparisonTable({
               </thead>
               <tbody className="divide-y">
                 {rows.map((row) => {
+                  const rowId = getRowId(row)
                   const isSingleSide = !row.existsInBoth
+                  const isJsonRow = row.source === 'json'
+                  const actionCount = row.actions?.length ?? 0
                   return (
                     <tr
-                      key={row.path}
+                      key={rowId}
                       className={cn(
                         'transition-colors hover:bg-accent/50',
                         isSingleSide && 'bg-destructive/5 text-destructive'
@@ -198,8 +236,8 @@ export function UrlComparisonTable({
                           <Checkbox
                             checked={row.checked}
                             disabled={isBusy}
-                            aria-label={row.path}
-                            onCheckedChange={(checked) => onToggleRow(row.path, checked === true)}
+                            aria-label={row.name ? `${row.path} (${row.name})` : row.path}
+                            onCheckedChange={(checked) => onToggleRow(rowId, checked === true)}
                           />
                         ) : (
                           <span className="sr-only">{t('table.missingInSite')}</span>
@@ -229,14 +267,31 @@ export function UrlComparisonTable({
 
                       <td className="px-4 py-3 align-top">
                         {row.siteA ? (
-                          <div className="space-y-0.5">
-                            <div
-                              className={cn(
-                                'break-all font-mono text-xs font-medium',
-                                isSingleSide ? 'text-destructive' : 'text-foreground'
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'break-all font-mono text-xs font-medium',
+                                  isSingleSide ? 'text-destructive' : 'text-foreground'
+                                )}
+                              >
+                                {row.siteA.path}
+                              </span>
+                              {isJsonRow && (
+                                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                                  {t('table.jsonSourceBadge')}
+                                </Badge>
                               )}
-                            >
-                              {row.siteA.path}
+                              {row.name && (
+                                <Badge variant="outline" className="px-1.5 py-0 font-mono text-[10px]">
+                                  {row.name}
+                                </Badge>
+                              )}
+                              {actionCount > 0 && (
+                                <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                                  {t('table.actionsCount', { count: actionCount })}
+                                </Badge>
+                              )}
                             </div>
                             <div
                               className={cn(
@@ -244,7 +299,8 @@ export function UrlComparisonTable({
                                 isSingleSide ? 'text-destructive/80' : 'text-muted-foreground'
                               )}
                             >
-                              {row.siteA.title || t('table.noTitle')}
+                              {row.siteA.title ||
+                                (isJsonRow ? t('table.jsonPendingTitle') : t('table.noTitle'))}
                             </div>
                           </div>
                         ) : (
@@ -254,7 +310,7 @@ export function UrlComparisonTable({
 
                       <td className="px-4 py-3 align-top">
                         {row.siteB ? (
-                          <div className="space-y-0.5">
+                          <div className="space-y-1">
                             <div
                               className={cn(
                                 'break-all font-mono text-xs font-medium',
@@ -269,7 +325,8 @@ export function UrlComparisonTable({
                                 isSingleSide ? 'text-destructive/80' : 'text-muted-foreground'
                               )}
                             >
-                              {row.siteB.title || t('table.noTitle')}
+                              {row.siteB.title ||
+                                (isJsonRow ? t('table.jsonPendingTitle') : t('table.noTitle'))}
                             </div>
                           </div>
                         ) : (

@@ -3,8 +3,9 @@ import path from 'path'
 import type { BrowserContext, Page } from 'playwright-core'
 import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
-import { t } from '../locales'
+import { getLocale, t } from '../locales'
 import { formatBrowserError } from '../shared/errorMapper'
+import { getRowDevices, getRowDisplayPath, resolveRelativeSiteUrl } from '../shared/pagesJson'
 import {
   getDistinctDomainLabels,
   parseSiteUrl,
@@ -15,6 +16,7 @@ import type {
   DeviceComparisonResult,
   DeviceType,
   FixedElementsMode,
+  PageAction,
   ProgressEvent,
   VrtRequest,
   VrtResponse,
@@ -158,12 +160,77 @@ async function captureStitchedFullPage(
   return PNG.sync.write(stitched)
 }
 
+async function executePageActions(
+  page: Page,
+  actions: PageAction[],
+  timeoutMs: number
+): Promise<void> {
+  for (const action of actions) {
+    switch (action.type) {
+      case 'click':
+        await page.locator(action.selector).first().click({ timeout: timeoutMs })
+        break
+      case 'hover':
+        await page.locator(action.selector).first().hover({ timeout: timeoutMs })
+        break
+      case 'fill':
+        await page.locator(action.selector).first().fill(action.value, { timeout: timeoutMs })
+        break
+      case 'selectOption':
+        await page
+          .locator(action.selector)
+          .first()
+          .selectOption(action.value, { timeout: timeoutMs })
+        break
+      case 'press':
+        if (action.selector) {
+          await page.locator(action.selector).first().press(action.key, { timeout: timeoutMs })
+        } else {
+          await page.keyboard.press(action.key)
+        }
+        break
+      case 'wait':
+        await page.waitForTimeout(action.ms)
+        break
+      case 'waitForSelector':
+        await page.locator(action.selector).first().waitFor({
+          state: action.state ?? 'visible',
+          timeout: action.timeoutMs ?? timeoutMs
+        })
+        break
+      case 'scrollTo':
+        if (action.selector) {
+          await page
+            .locator(action.selector)
+            .first()
+            .scrollIntoViewIfNeeded({ timeout: timeoutMs })
+        }
+        if (action.y !== undefined) {
+          await page.evaluate((y: number) => {
+            window.scrollTo({ top: y, left: 0, behavior: 'instant' })
+          }, action.y)
+        }
+        break
+    }
+  }
+
+  if (actions.length > 0) {
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+  }
+}
+
 async function captureFullPage(
   context: BrowserContext,
   url: string,
   timeoutMs: number,
-  fixedElementsMode: FixedElementsMode
-): Promise<Buffer> {
+  fixedElementsMode: FixedElementsMode,
+  actions: PageAction[] = []
+): Promise<{ buffer: Buffer; title: string }> {
   const page = await context.newPage()
   try {
     await page.goto(url, { waitUntil: 'load', timeout: timeoutMs })
@@ -228,6 +295,13 @@ async function captureFullPage(
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
     })
     await page.waitForTimeout(500)
+
+    // Execute user-defined page actions after scroll preparation and before capturing
+    if (actions.length > 0) {
+      await executePageActions(page, actions, timeoutMs)
+    }
+
+    const title = (await page.title().catch(() => '')).trim()
 
     if (fixedElementsMode !== 'keep') {
       await page.evaluate((mode: FixedElementsMode) => {
@@ -311,19 +385,21 @@ async function captureFullPage(
       (configuredViewportHeight * metrics.dpr) / Math.max(metrics.viewportHeight, 1)
 
     if (metrics.totalHeight * estimatedScaleY > MAX_SINGLE_SHOT_PHYSICAL_HEIGHT) {
-      return await captureStitchedFullPage(
+      const buffer = await captureStitchedFullPage(
         page,
         metrics.totalHeight,
         metrics.viewportHeight,
         fixedElementsMode
       )
+      return { buffer, title }
     }
 
-    return await page.screenshot({
+    const buffer = await page.screenshot({
       fullPage: true,
       animations: 'disabled',
       type: 'png'
     })
+    return { buffer, title }
   } finally {
     await page.close().catch(() => undefined)
   }
@@ -373,25 +449,68 @@ export async function runVrtComparison(
     throw new Error(t('errors.invalidUrlB'))
   }
 
-  const rows: AlignedUrlRow[] = request.rows.map((row) => ({
-    ...row,
-    pc: { status: 'pending' },
-    sp: { status: 'pending' }
-  }))
+  const rows: AlignedUrlRow[] = request.rows.map((row) => {
+    const targetDevices = getRowDevices(row)
+    const resolvedFullUrlA =
+      row.source === 'json' || !row.siteA?.fullUrl
+        ? resolveRelativeSiteUrl(siteA.url, row.path)
+        : row.siteA.fullUrl
+    const resolvedFullUrlB =
+      row.source === 'json' || !row.siteB?.fullUrl
+        ? resolveRelativeSiteUrl(siteB.url, row.path)
+        : row.siteB.fullUrl
+
+    return {
+      ...row,
+      siteA: row.existsInBoth
+        ? {
+            path: row.siteA?.path ?? row.path,
+            fullUrl: resolvedFullUrlA,
+            title: row.siteA?.title ?? '',
+            status: row.siteA?.status ?? 0
+          }
+        : row.siteA,
+      siteB: row.existsInBoth
+        ? {
+            path: row.siteB?.path ?? row.path,
+            fullUrl: resolvedFullUrlB,
+            title: row.siteB?.title ?? '',
+            status: row.siteB?.status ?? 0
+          }
+        : row.siteB,
+      pc: { status: targetDevices.includes('pc') ? 'pending' : 'skipped' },
+      sp: { status: targetDevices.includes('sp') ? 'pending' : 'skipped' }
+    }
+  })
 
   const checkedRows = rows.filter((row) => row.existsInBoth && row.checked)
   if (checkedRows.length === 0) {
     throw new Error(t('errors.noCheckedUrls'))
   }
 
-  const executedAt = new Date().toLocaleString('ja-JP')
+  const rowPageKeys = new Map<AlignedUrlRow, string>()
+  const usedPageKeys = new Set<string>()
+  for (const row of checkedRows) {
+    const baseKey = sanitizePagePathForFilename(row.name?.trim() || row.path)
+    let uniqueKey = baseKey
+    let suffix = 2
+    while (usedPageKeys.has(uniqueKey)) {
+      uniqueKey = `${baseKey}_${suffix}`
+      suffix += 1
+    }
+    usedPageKeys.add(uniqueKey)
+    rowPageKeys.set(row, uniqueKey)
+  }
+
+  const totalSteps = checkedRows.reduce((sum, row) => sum + getRowDevices(row).length, 0)
+  const executedAt = new Date().toLocaleString(getLocale() === 'ja' ? 'ja-JP' : 'en-US')
   const screenshotsDir = await prepareScreenshotsDir(outputDir)
 
   onProgress({
     phase: 'vrt',
     message: t('progress.vrtStarting'),
     current: 0,
-    total: checkedRows.length * 2
+    total: totalSteps
   })
 
   const configPath = await generateVrtConfigFile({
@@ -406,7 +525,6 @@ export async function runVrtComparison(
   const [domainA, domainB] = getDistinctDomainLabels(siteA.url, siteB.url)
   const browser = await launchSystemBrowser()
 
-  const totalSteps = checkedRows.length * 2
   let completedSteps = 0
 
   try {
@@ -420,27 +538,33 @@ export async function runVrtComparison(
         break
       }
 
+      const deviceRows = checkedRows.filter((row) => getRowDevices(row).includes(device.type))
+      if (deviceRows.length === 0) {
+        continue
+      }
+
       const contextA = await createSiteContext(browser, siteA, device)
       const contextB = await createSiteContext(browser, siteB, device)
 
       try {
-        for (const row of checkedRows) {
+        for (const row of deviceRows) {
           if (signal.aborted) {
             break
           }
 
           const deviceLabel = device.type.toUpperCase()
+          const displayPath = getRowDisplayPath(row)
           onProgress({
             phase: 'vrt',
             message: t('progress.vrtCapturing', {
               current: completedSteps + 1,
               total: totalSteps,
-              path: row.path,
+              path: displayPath,
               device: deviceLabel
             }),
             current: completedSteps,
             total: totalSteps,
-            detail: `${row.path} [${deviceLabel}]`
+            detail: `${displayPath} [${deviceLabel}]`
           })
 
           let result: DeviceComparisonResult
@@ -451,20 +575,32 @@ export async function runVrtComparison(
               throw new Error('Target URL origin mismatch')
             }
 
-            const [bufA, bufB] = await Promise.all([
+            const [captureA, captureB] = await Promise.all([
               captureFullPage(
                 contextA,
                 targetUrlA.toString(),
                 settings.pageTimeoutMs,
-                settings.fixedElementsMode
+                settings.fixedElementsMode,
+                row.actions ?? []
               ),
               captureFullPage(
                 contextB,
                 targetUrlB.toString(),
                 settings.pageTimeoutMs,
-                settings.fixedElementsMode
+                settings.fixedElementsMode,
+                row.actions ?? []
               )
             ])
+
+            if (row.siteA && !row.siteA.title && captureA.title) {
+              row.siteA.title = captureA.title
+            }
+            if (row.siteB && !row.siteB.title && captureB.title) {
+              row.siteB.title = captureB.title
+            }
+
+            const bufA = captureA.buffer
+            const bufB = captureB.buffer
 
             const comparison = comparePngBuffers(
               bufA,
@@ -473,7 +609,7 @@ export async function runVrtComparison(
               settings.maxDiffPercent
             )
 
-            const pageKey = sanitizePagePathForFilename(row.path)
+            const pageKey = rowPageKeys.get(row) ?? sanitizePagePathForFilename(row.path)
 
             if (comparison.passed) {
               const filename = `${pageKey}_${device.type}.png`

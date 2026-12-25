@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertCircle, CheckCircle2, X } from 'lucide-react'
-import { t } from '@locales/index'
+import {
+  resolveLocaleFromPreference,
+  setLocale,
+  t,
+  type LanguagePreference,
+  type LocaleCode
+} from '@locales/index'
 import { formatBrowserError } from '@shared/errorMapper'
+import { buildJsonAlignedRows, getRowId } from '@shared/pagesJson'
 import {
   DEFAULT_VRT_SETTINGS,
   type AlignedUrlRow,
@@ -16,6 +23,20 @@ import { SidebarNav } from '@renderer/components/features/SidebarNav'
 import { SiteConfigCard } from '@renderer/components/features/SiteConfigCard'
 import { UrlComparisonTable } from '@renderer/components/features/UrlComparisonTable'
 
+const LANGUAGE_STORAGE_KEY = 'vrt2sites.language'
+
+function readSavedLanguagePreference(): LanguagePreference {
+  try {
+    const saved = window.localStorage.getItem(LANGUAGE_STORAGE_KEY)
+    if (saved === 'auto' || saved === 'ja' || saved === 'en') {
+      return saved
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return DEFAULT_VRT_SETTINGS.language
+}
+
 const EMPTY_SITE: SiteConfig = {
   url: '',
   useBasicAuth: false,
@@ -24,10 +45,19 @@ const EMPTY_SITE: SiteConfig = {
 }
 
 export function App() {
+  const initialLanguage = useMemo(() => readSavedLanguagePreference(), [])
+  const [activeLocale, setActiveLocale] = useState<LocaleCode>(() => {
+    const resolved = resolveLocaleFromPreference(initialLanguage, navigator.language)
+    setLocale(resolved)
+    return resolved
+  })
   const [siteA, setSiteA] = useState<SiteConfig>({ ...EMPTY_SITE })
   const [siteB, setSiteB] = useState<SiteConfig>({ ...EMPTY_SITE })
   const [outputDir, setOutputDir] = useState('')
-  const [settings, setSettings] = useState<VrtSettings>({ ...DEFAULT_VRT_SETTINGS })
+  const [settings, setSettings] = useState<VrtSettings>(() => ({
+    ...DEFAULT_VRT_SETTINGS,
+    language: initialLanguage
+  }))
   const [rows, setRows] = useState<AlignedUrlRow[]>([])
 
   const [browserStatus, setBrowserStatus] = useState<BrowserCheckResult | null>(null)
@@ -50,6 +80,34 @@ export function App() {
   })
 
   useEffect(() => {
+    let cancelled = false
+    try {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, settings.language)
+    } catch {
+      // Ignore storage access errors
+    }
+
+    const immediateLocale = resolveLocaleFromPreference(settings.language, navigator.language)
+    setLocale(immediateLocale)
+    setActiveLocale(immediateLocale)
+    document.documentElement.lang = immediateLocale
+
+    void window.vrt2sites
+      .setLanguage(settings.language)
+      .then((resolved) => {
+        if (cancelled) return
+        setLocale(resolved)
+        setActiveLocale(resolved)
+        document.documentElement.lang = resolved
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+    }
+  }, [settings.language])
+
+  useEffect(() => {
     void window.vrt2sites.checkBrowser().then(setBrowserStatus).catch(() => {
       setBrowserStatus({ available: false, error: t('browser.notFound') })
     })
@@ -67,7 +125,12 @@ export function App() {
     [rows]
   )
 
-  const canStartVrt = rows.length > 0 && checkedCount > 0 && outputDir.trim().length > 0
+  const canStartVrt =
+    rows.length > 0 &&
+    checkedCount > 0 &&
+    outputDir.trim().length > 0 &&
+    siteA.url.trim().length > 0 &&
+    siteB.url.trim().length > 0
   const canFetchUrls =
     siteA.url.trim().length > 0 &&
     siteB.url.trim().length > 0 &&
@@ -99,7 +162,7 @@ export function App() {
         }
       })
 
-      setRows(response.rows)
+      setRows((prev) => [...response.rows, ...prev.filter((r) => r.source === 'json')])
       setWarnings(response.warnings)
       if (response.cancelled) {
         setStatusMessage(t('progress.crawlCancelled'))
@@ -122,6 +185,44 @@ export function App() {
 
   const handleCancelCrawl = async () => {
     await window.vrt2sites.cancelCrawl()
+  }
+
+  const handleLoadPagesJson = async () => {
+    setErrorMessage(null)
+    setStatusMessage(null)
+    try {
+      const response = await window.vrt2sites.loadPagesJson()
+      if (!response) {
+        return
+      }
+      setRows((prev) => [
+        ...prev,
+        ...buildJsonAlignedRows(response.pages, siteA.url, siteB.url, prev)
+      ])
+      setReportPath(null)
+      setStatusMessage(
+        t('progress.jsonLoaded', {
+          fileName: response.fileName,
+          count: response.pages.length
+        })
+      )
+    } catch (err) {
+      const reason = formatBrowserError(err)
+      setErrorMessage(t('errors.jsonLoadFailed', { reason }))
+    }
+  }
+
+  const handleSaveSamplePagesJson = async () => {
+    setErrorMessage(null)
+    try {
+      const savedPath = await window.vrt2sites.saveSamplePagesJson()
+      if (savedPath) {
+        setStatusMessage(t('progress.sampleJsonSaved', { filePath: savedPath }))
+      }
+    } catch (err) {
+      const reason = formatBrowserError(err)
+      setErrorMessage(t('errors.sampleJsonSaveFailed', { reason }))
+    }
   }
 
   const handleStartVrt = async () => {
@@ -188,9 +289,9 @@ export function App() {
     setProgress(null)
   }
 
-  const handleToggleRow = (targetPath: string, checked: boolean) => {
+  const handleToggleRow = (targetRowId: string, checked: boolean) => {
     setRows((prev) =>
-      prev.map((row) => (row.path === targetPath ? { ...row, checked } : row))
+      prev.map((row) => (getRowId(row) === targetRowId ? { ...row, checked } : row))
     )
   }
 
@@ -205,7 +306,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-background p-6 text-foreground">
+    <div className="min-h-screen bg-background p-6 text-foreground" data-locale={activeLocale}>
       <div className="mx-auto flex max-w-7xl flex-col gap-6 md:flex-row">
         <SidebarNav
           browserStatus={browserStatus}
@@ -223,6 +324,8 @@ export function App() {
           onSettingsChange={setSettings}
           onFetchUrls={handleFetchUrls}
           onCancelCrawl={handleCancelCrawl}
+          onLoadPagesJson={handleLoadPagesJson}
+          onDownloadSampleJson={handleSaveSamplePagesJson}
           onStartVrt={handleStartVrt}
           onCancelVrt={handleCancelVrt}
           onClear={handleClear}
@@ -306,6 +409,7 @@ export function App() {
             onToggleAll={handleToggleAll}
             onOpenDiff={handleOpenDiff}
             onFetchUrls={handleFetchUrls}
+            onLoadPagesJson={handleLoadPagesJson}
           />
         </main>
       </div>
