@@ -1,16 +1,23 @@
 appId: com.vrt2sites.app
 productName: vrt2sites
+copyright: Copyright © 2026 Toru Otsubo
 directories:
   buildResources: build
   output: dist
 extraResources:
   - from: build/icon.png
     to: icon.png
+extraFiles:
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: THIRD-PARTY-LICENSES.txt
+    to: THIRD-PARTY-LICENSES.txt
 files:
   - '!**/.vscode/*'
   - '!src/*'
   - '!tests/*'
   - '!doc/*'
+  - '!scripts/*'
   - '!electron.vite.config.*'
   - '!tsconfig*.json'
 win:
@@ -20,3 +27,4 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+  license: LICENSE

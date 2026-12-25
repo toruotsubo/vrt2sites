@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <!-- title -->
+    <title>vrt2sites</title>
+    <!-- meta -->
+    <meta name="description" content="2つのWebサイト間でビジュアルリグレッションテスト（VRT）を行うデスクトップアプリ。">
+    <meta name="viewport" content="width=device-width">
+    <meta name="format-detection" content="telephone=no">
+    <!-- link -->
+    <link href="assets/css/normalize.css" rel="stylesheet">
+    <link href="assets/css/common.css" rel="stylesheet">
+</head>
+
+<body id="body">
+    <header class="header">
+        <div class="wrap">
+            <h1 class="title">vrt2sites</h1>
+            <ul class="language">
+                <li><a href="index.html" lang="en">English</a></li>
+            </ul>
+        </div>
+    </header>
+
+    <!-- ========================================================================== -->
+
+    <main class="main">
+        <div class="wrap">
+            <section>
+                <h2 class="title">vrt2sitesについて</h2>
+                <p>
+                    2つのWebサイト間でビジュアルリグレッションテスト（VRT）を行うデスクトップアプリです。<br>
+                    webサイト制作中の開発サーバーと本番サーバーの同一性確認などにお使いください。<br>
+                </p>
+
+                <p>
+                    VRT用に<a href="https://playwright.dev/"
+                        target="_blank">Playwright</a>を組み込んでいます。スクリーンショット画像生成のため、PCにインストールされているGoogle ChromeかMicrosoft
+                    Edgeを使用します。<br>
+                    アプリは無料です。
+                </p>
+
+                <!--div class="banner">
+				</div-->
+
+                <!--section class="screenShots">
+                    <h3 class="title">スクリーンショット</h3>
+                    <figure class="images">
+                        <figure class="image">
+                            <img src="assets/imgs/index_ja.webp" alt="メイン画面" width="640" height="360">
+                        </figure>
+                    </figure>
+                </section-->
+            </section>
+
+            <!--section>
+				<h2 class="title">アップデート履歴</h2>
+				<dl>
+					<dt>version 1.0.0</dt>
+					<dd>
+						<ul>
+							<li>初回リリース。</li>
+						</ul>
+					</dd>
+				</dl>
+			</section-->
+
+            <section id="privacyPolicy">
+                <h2 class="title">プライバシーについて</h2>
+                <p>
+                    本アプリは、利用状況の収集（テレメトリ）、クラッシュレポート送信、外部サーバーへのデータ送信やアップデート確認などを一切行いません。ネットワーク通信は、ユーザーが指定した比較対象サイトの取得・撮影（および対象ページが表示のために読み込む外部リソース等）のみに限定されます。また、入力されたBasic認証のパスワードは実行中のメモリ内のみに保持され、ファイル出力や外部送信は行いません。
+                </p>
+            </section>
+
+            <section>
+                <h2 class="title">ライセンス・謝辞</h2>
+                <p>
+                    本アプリは以下のオープンソースソフトウェアを利用・同梱しています。開発者の皆様に深く感謝いたします。<br>
+                    <br>
+                    <strong>Playwright</strong><br>
+                    Copyright &copy; Microsoft Corporation.<br>
+                    Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+                    compliance with the License. You may obtain a copy of the License at
+                    http://www.apache.org/licenses/LICENSE-2.0<br>
+                    ※Playwrightのライセンス全文およびその他の依存ライブラリの表記については、配布パッケージ内の THIRD-PARTY-NOTICES ファイルをご確認ください。
+                </p>
+                <p>本アプリのソースコードはMIT Licenseに基づき公開されています。</p>
+            </section>
+        </div>
+
+    </main>
+
+    <!-- ========================================================================== -->
+
+    <footer class="footer">
+        <div class="wrap">
+            <div class="copyright">&copy; Toru Otsubo</div>
+        </div>
+    </footer>
+</body>
+
+</html>

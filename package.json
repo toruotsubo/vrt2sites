@@ -2,7 +2,12 @@
   "name": "vrt2sites",
   "version": "0.9.0",
   "description": "2つのWebサイト間でビジュアルリグレッションテスト（VRT）を行うデスクトップアプリ",
+  "author": "Toru Otsubo",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/toruotsubo/vrt2sites.git"
+  },
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -10,7 +15,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx tests/core.test.ts",
-    "package:win": "npm run build && electron-builder --win"
+    "licenses": "node scripts/generate-third-party-licenses.mjs",
+    "package:win": "npm run licenses && npm run build && electron-builder --win"
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.1.3",

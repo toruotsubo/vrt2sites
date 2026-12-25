@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <!-- title -->
+    <title>vrt2sites</title>
+    <!-- meta -->
+    <meta name="description" content="
+A desktop application for performing visual regression testing (VRT) between two websites.">
+    <meta name="viewport" content="width=device-width">
+    <meta name="format-detection" content="telephone=no">
+    <!-- link -->
+    <link href="assets/css/normalize.css" rel="stylesheet">
+    <link href="assets/css/common.css" rel="stylesheet">
+</head>
+
+<body id="body">
+    <header class="header">
+        <div class="wrap">
+            <h1 class="title">vrt2sites</h1>
+            <ul class="language">
+                <li><a href="index_ja.html" lang="en">日本語</a></li>
+            </ul>
+        </div>
+    </header>
+
+    <!-- ========================================================================== -->
+
+    <main class="main">
+        <div class="wrap">
+            <section>
+                <h2 class="title">About vrt2sites</h2>
+                <p>
+                    This is a desktop application for performing visual regression testing (VRT) between two
+                    websites.<br>
+                    It can be used, for example, to verify consistency between a development server (used during website
+                    creation) and a production server.
+                </p>
+
+                <p>
+                    <a href="https://playwright.dev/" target="_blank">Playwright</a> is integrated for this purpose. It
+                    uses either Google Chrome or Microsoft Edge—whichever is installed on your PC—to generate
+                    screenshots.
+                    This application is free of charge.
+                </p>
+
+                <!--div class="banner">
+				</div-->
+
+                <!--section class="screenShots">
+                    <h3 class="title">スクリーンショット</h3>
+                    <figure class="images">
+                        <figure class="image">
+                            <img src="assets/imgs/index_ja.webp" alt="メイン画面" width="640" height="360">
+                        </figure>
+                    </figure>
+                </section-->
+            </section>
+
+            <!--section>
+				<h2 class="title">アップデート履歴</h2>
+				<dl>
+					<dt>version 1.0.0</dt>
+					<dd>
+						<ul>
+							<li>初回リリース。</li>
+						</ul>
+					</dd>
+				</dl>
+			</section-->
+
+            <section id="privacyPolicy">
+                <h2 class="title">Privacy</h2>
+                <p>
+                    This application does not collect usage data (telemetry), send crash reports, transmit data to
+                    external servers, or check for updates. Network communication is strictly limited to retrieving and
+                    capturing the target websites specified by the user (including external resources loaded by those
+                    pages for display purposes). Furthermore, any Basic Authentication passwords entered are stored
+                    exclusively in the application's active memory; they are never saved to files or transmitted
+                    externally.
+                </p>
+            </section>
+
+            <section>
+                <h2 class="title">License & Acknowledgments</h2>
+                <p>
+                    This application incorporates the following open source software. We would like to express our
+                    sincere gratitude to the developers and contributors.<br>
+                    <br>
+                    <strong>Playwright</strong><br>
+                    Copyright &copy; Microsoft Corporation.<br>
+                    Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+                    compliance with the License. You may obtain a copy of the License at
+                    http://www.apache.org/licenses/LICENSE-2.0<br>
+                    Note: For the full text of the Apache License 2.0 and other third-party notices, please refer to the
+                    THIRD-PARTY-NOTICES file included in the distribution package.
+                </p>
+                <p>The source code for this application is released under the MIT License.</p>
+            </section>
+        </div>
+
+    </main>
+
+    <!-- ========================================================================== -->
+
+    <footer class="footer">
+        <div class="wrap">
+            <div class="copyright">&copy; Toru Otsubo</div>
+        </div>
+    </footer>
+</body>
+
+</html>

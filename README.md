@@ -60,7 +60,8 @@ npm run dev
 | `npm run preview` | ビルド済みアプリケーションをプレビュー起動 |
 | `npm run typecheck` | TypeScript の型チェックを実行 |
 | `npm test` | ユニットテストを実行（`tests/core.test.ts`） |
-| `npm run package:win` | Windows向けインストーラー（NSIS）およびポータブル版を生成（`dist/` に出力） |
+| `npm run licenses` | ランタイム依存パッケージから `THIRD-PARTY-LICENSES.txt` を生成 |
+| `npm run package:win` | ライセンス生成・ビルド後にWindows向けインストーラー（NSIS）およびポータブル版を生成（`dist/` に出力） |
 
 ## 使い方
 
@@ -114,6 +115,14 @@ VRTを実行すると、指定した出力先ディレクトリ直下に以下�
 > [!NOTE]
 > スクリーンショットのファイル名では、トップページ `/` は `index` に変換され、先頭・末尾のスラッシュ除去およびパス区切りやWindowsファイル名禁止文字（`\ / : * ? " < > |`）は `_` に置換されます。
 
+## プライバシー・通信について
+
+本アプリは、利用状況の収集（テレメトリ）、クラッシュレポート送信、外部サーバーへのデータ送信やアップデート確認などを**一切行いません**。
+
+- ネットワーク通信は、ユーザーが指定した比較対象サイトの取得・撮影（および対象ページが表示のために読み込む外部リソース等）のみに限定されます。
+- 入力されたBasic認証のパスワードは実行中のメモリ内のみに保持され、`vrt.config.ts` や `report.html` 等へのファイル出力・外部送信は行いません。
+- 出力される `report.html` は外部リソースを参照しない完全オフライン構成です。
+
 ## 技術スタック
 
 - **デスクトップフレームワーク**: Electron / electron-vite / electron-builder
@@ -123,3 +132,5 @@ VRTを実行すると、指定した出力先ディレクトリ直下に以下�
 ## ライセンス
 
 このプロジェクトは **MIT License** のもとで公開されています。詳細は [LICENSE](./LICENSE) ファイルをご覧ください。
+
+本アプリに同梱されるサードパーティ製ライブラリ・ランタイムのライセンス一覧は [THIRD-PARTY-LICENSES.txt](./THIRD-PARTY-LICENSES.txt) をご覧ください（パッケージ版には `LICENSE.txt`・`THIRD-PARTY-LICENSES.txt`・`LICENSE.electron.txt`・`LICENSES.chromium.html` が同梱されます）。
