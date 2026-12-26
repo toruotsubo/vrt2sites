@@ -205,6 +205,15 @@ VRTを実行すると、指定した出力先ディレクトリ直下に以下�
 - **フロントエンド**: React / TypeScript / Tailwind CSS / Radix UI (shadcn/ui) / Lucide Icons
 - **ブラウザ操作・画像比較**: `playwright-core` / `pixelmatch` / `pngjs`
 
+## 更新履歴
+
+### v1.0.1 (2026-12-26)
+- **除外ディレクトリ指定機能追加**。
+- **VRT結果評価変更**:「OK」「注意」「NG」の3段階に変更。
+
+### v1.0.0 (2026-12-25)
+- 初回リリース。
+
 ## ライセンス
 
 このプロジェクトは **MIT License** のもとで公開されています。詳細は [LICENSE](./LICENSE) ファイルをご覧ください。
