@@ -105,8 +105,8 @@ function notifyIfInactive(body: string): void {
 function createWindow(): void {
   const iconPath = resolveWindowIcon()
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
+    width: 1366,
+    height: 768,
     minWidth: 1024,
     minHeight: 700,
     ...(iconPath ? { icon: iconPath } : {}),
