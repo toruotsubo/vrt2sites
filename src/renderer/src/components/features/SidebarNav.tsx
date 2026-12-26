@@ -4,6 +4,7 @@ import {
   ChevronUp,
   ExternalLink,
   FileJson,
+  FilterX,
   FolderOpen,
   Loader2,
   Play,
@@ -23,6 +24,8 @@ import { Label } from '@renderer/components/ui/label'
 interface SidebarNavProps {
   browserStatus: BrowserCheckResult | null
   outputDir: string
+  excludeDirsText: string
+  hasValidExcludeDirs: boolean
   settings: VrtSettings
   isCrawling: boolean
   isRunningVrt: boolean
@@ -32,6 +35,8 @@ interface SidebarNavProps {
   progress: ProgressEvent | null
   reportPath: string | null
   onOutputDirChange: (dir: string) => void
+  onExcludeDirsTextChange: (text: string) => void
+  onApplyExcludeDirs: () => void
   onBrowseOutputDir: () => void
   onSettingsChange: (next: VrtSettings) => void
   onFetchUrls: () => void
@@ -48,6 +53,8 @@ interface SidebarNavProps {
 export function SidebarNav({
   browserStatus,
   outputDir,
+  excludeDirsText,
+  hasValidExcludeDirs,
   settings,
   isCrawling,
   isRunningVrt,
@@ -57,6 +64,8 @@ export function SidebarNav({
   progress,
   reportPath,
   onOutputDirChange,
+  onExcludeDirsTextChange,
+  onApplyExcludeDirs,
   onBrowseOutputDir,
   onSettingsChange,
   onFetchUrls,
@@ -151,6 +160,32 @@ export function SidebarNav({
                 {t('nav.downloadSampleJson')}
               </button>
             </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="exclude-dirs">{t('nav.excludeDirsLabel')}</Label>
+            <textarea
+              id="exclude-dirs"
+              rows={2}
+              placeholder={t('nav.excludeDirsPlaceholder')}
+              value={excludeDirsText}
+              disabled={isBusy}
+              onChange={(e) => onExcludeDirsTextChange(e.target.value)}
+              className="flex min-h-[56px] w-full resize-y rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed text-foreground ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            {hasRows && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 w-full text-xs"
+                disabled={isBusy || !hasValidExcludeDirs}
+                onClick={onApplyExcludeDirs}
+              >
+                <FilterX className="h-3.5 w-3.5" />
+                {t('nav.applyExcludeDirs')}
+              </Button>
+            )}
           </div>
 
           <div className="space-y-2">

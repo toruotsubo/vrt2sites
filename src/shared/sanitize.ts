@@ -146,6 +146,98 @@ export function normalizeUrlPath(urlObj: URL, baseDir = '/'): string {
 }
 
 /**
+ * Normalizes a single excluded directory input into canonical "/dir/" format.
+ * Returns null for empty entries or root-only "/" to prevent accidentally excluding the whole site.
+ */
+export function normalizeExcludedDirectory(rawEntry: string): string | null {
+  const withoutQueryOrHash = rawEntry.trim().split(/[?#]/)[0] ?? ''
+  const unifiedSlashes = withoutQueryOrHash.replace(/\\/g, '/').replace(/\/+/g, '/')
+  const stripped = unifiedSlashes.replace(/^\/+|\/+$/g, '')
+  if (!stripped) {
+    return null
+  }
+  return `/${stripped}/`
+}
+
+/**
+ * Parses newline-separated excluded directory entries into unique canonical "/dir/" paths.
+ */
+export function parseExcludedDirectories(rawText: string): string[] {
+  return normalizeExcludedDirectories(rawText.split(/\r?\n/))
+}
+
+/**
+ * Normalizes and deduplicates an array of excluded directory entries.
+ */
+export function normalizeExcludedDirectories(entries?: readonly string[]): string[] {
+  if (!entries || entries.length === 0) {
+    return []
+  }
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const entry of entries) {
+    const normalized = normalizeExcludedDirectory(entry)
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized)
+      result.push(normalized)
+    }
+  }
+  return result
+}
+
+/**
+ * Checks whether a normalized site-relative page path matches any excluded directory.
+ * Uses directory boundary matching so "/blog/" matches "/blog", "/blog/", "/blog/post-1"
+ * and "/blog?page=2", but does NOT match "/blog-archive".
+ */
+export function isPathExcluded(normalizedPath: string, excludedDirs: readonly string[]): boolean {
+  if (excludedDirs.length === 0) {
+    return false
+  }
+  const rawPath = (normalizedPath.split(/[?#]/)[0] ?? '').replace(/\/+/g, '/')
+  const pathname = rawPath.startsWith('/') ? rawPath : `/${rawPath}`
+
+  for (const dir of excludedDirs) {
+    const normalizedDir =
+      dir.startsWith('/') && dir.endsWith('/') && dir.length > 2
+        ? dir
+        : normalizeExcludedDirectory(dir)
+    if (!normalizedDir) {
+      continue
+    }
+    const withoutTrailingSlash = normalizedDir.slice(0, -1)
+    if (pathname === withoutTrailingSlash || pathname.startsWith(normalizedDir)) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Unchecks all rows (including JSON-loaded rows) whose path matches any excluded directory.
+ */
+export function applyExcludedDirectoriesToRows(
+  rows: AlignedUrlRow[],
+  excludedDirs: readonly string[]
+): { rows: AlignedUrlRow[]; excludedCount: number } {
+  const normalizedDirs = normalizeExcludedDirectories(excludedDirs)
+  if (normalizedDirs.length === 0) {
+    return { rows, excludedCount: 0 }
+  }
+
+  let excludedCount = 0
+  const nextRows = rows.map((row) => {
+    if (row.existsInBoth && row.checked && isPathExcluded(row.path, normalizedDirs)) {
+      excludedCount += 1
+      return { ...row, checked: false }
+    }
+    return row
+  })
+
+  return { rows: nextRows, excludedCount }
+}
+
+/**
  * Resolves a link href against a base URL and returns a canonical URL
  * if it belongs to the same origin and virtual root directory and is likely an HTML page.
  */

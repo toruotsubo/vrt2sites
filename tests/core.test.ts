@@ -20,16 +20,20 @@ import {
 } from '../src/shared/pagesJson'
 import {
   alignCrawledPages,
+  applyExcludedDirectoriesToRows,
   extractBaseDirectory,
   getDistinctDomainLabels,
+  isPathExcluded,
   isWithinBaseDirectory,
   normalizeUrlPath,
+  parseExcludedDirectories,
   resolveCrawlableUrl,
   sanitizeDomainForFilename,
   sanitizePagePathForFilename
 } from '../src/shared/sanitize'
 import { DEFAULT_VRT_SETTINGS } from '../src/shared/types'
 import { checkAvailableBrowser } from '../src/main/browser'
+import { generateVrtConfigFile } from '../src/main/configGenerator'
 import { crawlTwoSites } from '../src/main/crawler'
 import { comparePngBuffers, runVrtComparison } from '../src/main/vrtRunner'
 
@@ -289,6 +293,7 @@ function runUnitTests(): void {
   setLocale('en')
   try {
     assert.equal(t('nav.startVrt'), 'Start VRT')
+    assert.equal(t('nav.excludeDirsLabel'), 'Excluded Directories')
     assert.equal(t('settings.languageAuto'), 'Auto')
     assert.equal(t('settings.languageJa'), '日本語')
     assert.equal(t('settings.languageEn'), 'English')
@@ -296,6 +301,56 @@ function runUnitTests(): void {
   } finally {
     setLocale('ja')
   }
+
+  // 9. Excluded directories parsing, boundary matching & row application (including JSON rows)
+  assert.deepEqual(
+    parseExcludedDirectories('\n  blog \r\n /news/\n/news\n/\n///\n//admin/sub?x=1#top\n'),
+    ['/blog/', '/news/', '/admin/sub/']
+  )
+  const sampleExcluded = ['/blog/', '/news/2025/']
+  assert.equal(isPathExcluded('/blog', sampleExcluded), true)
+  assert.equal(isPathExcluded('/blog/', sampleExcluded), true)
+  assert.equal(isPathExcluded('/blog/post-1.html', sampleExcluded), true)
+  assert.equal(isPathExcluded('/blog?page=2', sampleExcluded), true)
+  assert.equal(isPathExcluded('/blog-archive', sampleExcluded), false)
+  assert.equal(isPathExcluded('/blogger/about', sampleExcluded), false)
+  assert.equal(isPathExcluded('/news/2025/01', sampleExcluded), true)
+  assert.equal(isPathExcluded('/news/2024/01', sampleExcluded), false)
+  assert.equal(isPathExcluded('/', sampleExcluded), false)
+
+  const crawlRowsForExclude = alignCrawledPages(
+    [
+      { path: '/', fullUrl: 'http://a/', title: 'Home', status: 200 },
+      { path: '/blog/post-1', fullUrl: 'http://a/blog/post-1', title: 'Blog 1', status: 200 },
+      { path: '/blog-archive', fullUrl: 'http://a/blog-archive', title: 'Archive', status: 200 }
+    ],
+    [
+      { path: '/', fullUrl: 'http://b/', title: 'Home', status: 200 },
+      { path: '/blog/post-1', fullUrl: 'http://b/blog/post-1', title: 'Blog 1', status: 200 },
+      { path: '/blog-archive', fullUrl: 'http://b/blog-archive', title: 'Archive', status: 200 }
+    ]
+  )
+  const jsonRowsForExclude = buildJsonAlignedRows(
+    parsePagesJson(
+      JSON.stringify({
+        pages: [
+          { path: '/blog/custom', name: 'blog_custom' },
+          { path: '/about', name: 'about_custom' }
+        ]
+      })
+    ),
+    'http://a/',
+    'http://b/',
+    crawlRowsForExclude
+  )
+  const combinedForExclude = [...crawlRowsForExclude, ...jsonRowsForExclude]
+  const applied = applyExcludedDirectoriesToRows(combinedForExclude, ['blog'])
+  assert.equal(applied.excludedCount, 2, 'Should uncheck both crawled and JSON rows under /blog/')
+  assert.equal(applied.rows.find((r) => r.path === '/')?.checked, true)
+  assert.equal(applied.rows.find((r) => r.path === '/blog/post-1')?.checked, false)
+  assert.equal(applied.rows.find((r) => r.path === '/blog-archive')?.checked, true)
+  assert.equal(applied.rows.find((r) => r.path === '/blog/custom')?.checked, false)
+  assert.equal(applied.rows.find((r) => r.path === '/about')?.checked, true)
 
   console.log('[PASS] Unit tests succeeded')
 }
@@ -899,6 +954,119 @@ async function runJsonPagesAndActionsTest(): Promise<void> {
   }
 }
 
+async function runExcludeDirectoriesTest(): Promise<void> {
+  const requestedPathsA: string[] = []
+  const requestedPathsB: string[] = []
+
+  const createExcludeServer = (
+    requestedPaths: string[],
+    label: string
+  ): Promise<{ server: http.Server; port: number }> =>
+    new Promise((resolve) => {
+      const server = http.createServer((req, res) => {
+        const reqPath = (req.url ?? '/').split('?')[0]
+        requestedPaths.push(reqPath)
+
+        if (reqPath === '/go-blog') {
+          res.writeHead(302, { Location: '/blog/redirected' })
+          res.end()
+          return
+        }
+
+        const routes: Record<string, string> = {
+          '/': `<html><head><title>Home ${label}</title></head><body>
+            <a href="/about">About</a>
+            <a href="/blog/">Blog</a>
+            <a href="/blog/post-1">Blog Post</a>
+            <a href="/blog-archive">Blog Archive</a>
+            <a href="/go-blog">Redirect to Blog</a>
+          </body></html>`,
+          '/about': `<html><head><title>About ${label}</title></head><body><h1>About</h1></body></html>`,
+          '/blog/': `<html><head><title>Blog ${label}</title></head><body><a href="/blog/post-2">Post 2</a></body></html>`,
+          '/blog/post-1': `<html><head><title>Post 1 ${label}</title></head><body><h1>Post 1</h1></body></html>`,
+          '/blog/redirected': `<html><head><title>Redirected ${label}</title></head><body><h1>Redirected</h1></body></html>`,
+          '/blog-archive': `<html><head><title>Archive ${label}</title></head><body><h1>Archive</h1></body></html>`
+        }
+
+        if (reqPath in routes) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(routes[reqPath])
+          return
+        }
+        res.writeHead(404, { 'Content-Type': 'text/plain' })
+        res.end('Not Found')
+      })
+
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address()
+        const port = typeof addr === 'object' && addr ? addr.port : 0
+        resolve({ server, port })
+      })
+    })
+
+  const srvA = await createExcludeServer(requestedPathsA, 'A')
+  const srvB = await createExcludeServer(requestedPathsB, 'B')
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vrt2sites-exclude-test-'))
+
+  try {
+    const siteA = {
+      url: `http://127.0.0.1:${srvA.port}/`,
+      useBasicAuth: false,
+      username: '',
+      password: ''
+    }
+    const siteB = {
+      url: `http://127.0.0.1:${srvB.port}/`,
+      useBasicAuth: false,
+      username: '',
+      password: ''
+    }
+
+    const crawlRes = await crawlTwoSites(
+      {
+        siteA,
+        siteB,
+        settings: { maxPages: 20, maxDepth: 3, pageTimeoutMs: 15000 },
+        excludeDirs: ['blog']
+      },
+      () => undefined,
+      new AbortController().signal
+    )
+
+    assert.deepEqual(
+      crawlRes.rows.map((r) => r.path),
+      ['/', '/about', '/blog-archive'],
+      `Unexpected crawled paths: ${crawlRes.rows.map((r) => r.path).join(', ')}`
+    )
+    assert.equal(
+      requestedPathsA.includes('/blog/') || requestedPathsA.includes('/blog/post-1'),
+      false,
+      'Crawler should skip requesting directly linked excluded directory URLs'
+    )
+
+    const configPath = await generateVrtConfigFile({
+      outputDir,
+      siteA,
+      siteB,
+      rows: crawlRes.rows,
+      settings: DEFAULT_VRT_SETTINGS,
+      excludeDirs: ['blog', '/news/'],
+      generatedAt: '2026-12-26 15:00:00'
+    })
+    const configContent = await fs.readFile(configPath, 'utf-8')
+    assert.ok(
+      configContent.includes('excludeDirs: ["/blog/","/news/"]'),
+      `Expected excludeDirs in vrt.config.ts: ${configContent}`
+    )
+
+    console.log('[PASS] Excluded directories crawl & redirect filtering test succeeded')
+  } finally {
+    await fs.rm(outputDir, { recursive: true, force: true }).catch(() => undefined)
+    srvA.server.close()
+    srvB.server.close()
+  }
+}
+
 async function main(): Promise<void> {
   runUnitTests()
   await runEndToEndTest()
@@ -906,6 +1074,7 @@ async function main(): Promise<void> {
   await runScrollRevealAndFixedModeTest()
   await runUltraTallSpPageTest()
   await runJsonPagesAndActionsTest()
+  await runExcludeDirectoriesTest()
 }
 
 main().catch((err) => {

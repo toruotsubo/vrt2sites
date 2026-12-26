@@ -107,6 +107,7 @@ export interface CrawlRequest {
   siteA: SiteConfig
   siteB: SiteConfig
   settings: Pick<VrtSettings, 'maxPages' | 'maxDepth' | 'pageTimeoutMs'>
+  excludeDirs?: string[]
 }
 
 export interface CrawlResponse {
@@ -123,6 +124,7 @@ export interface VrtRequest {
   rows: AlignedUrlRow[]
   outputDir: string
   settings: VrtSettings
+  excludeDirs?: string[]
 }
 
 export interface VrtSummary {

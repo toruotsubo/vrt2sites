@@ -9,6 +9,7 @@ import {
 } from '@locales/index'
 import { formatBrowserError } from '@shared/errorMapper'
 import { buildJsonAlignedRows, getRowId } from '@shared/pagesJson'
+import { applyExcludedDirectoriesToRows, parseExcludedDirectories } from '@shared/sanitize'
 import {
   DEFAULT_VRT_SETTINGS,
   type AlignedUrlRow,
@@ -54,6 +55,7 @@ export function App() {
   const [siteA, setSiteA] = useState<SiteConfig>({ ...EMPTY_SITE })
   const [siteB, setSiteB] = useState<SiteConfig>({ ...EMPTY_SITE })
   const [outputDir, setOutputDir] = useState('')
+  const [excludeDirsText, setExcludeDirsText] = useState('')
   const [settings, setSettings] = useState<VrtSettings>(() => ({
     ...DEFAULT_VRT_SETTINGS,
     language: initialLanguage
@@ -120,6 +122,11 @@ export function App() {
 
   const isBusy = isCrawling || isRunningVrt
 
+  const parsedExcludeDirs = useMemo(
+    () => parseExcludedDirectories(excludeDirsText),
+    [excludeDirsText]
+  )
+
   const checkedCount = useMemo(
     () => rows.filter((r) => r.existsInBoth && r.checked).length,
     [rows]
@@ -159,7 +166,8 @@ export function App() {
           maxPages: settings.maxPages,
           maxDepth: settings.maxDepth,
           pageTimeoutMs: settings.pageTimeoutMs
-        }
+        },
+        excludeDirs: parsedExcludeDirs
       })
 
       setRows((prev) => [...response.rows, ...prev.filter((r) => r.source === 'json')])
@@ -246,7 +254,8 @@ export function App() {
         siteB,
         rows,
         outputDir: outputDir.trim(),
-        settings
+        settings,
+        excludeDirs: parsedExcludeDirs
       })
 
       setRows(response.rows)
@@ -277,10 +286,28 @@ export function App() {
     await window.vrt2sites.cancelVrt()
   }
 
-  // Clear resets URLs, Basic Auth, fetched list, and VRT results while preserving outputDir and settings
+  const handleApplyExcludeDirs = () => {
+    if (parsedExcludeDirs.length === 0) {
+      return
+    }
+    const { rows: nextRows, excludedCount } = applyExcludedDirectoriesToRows(
+      rows,
+      parsedExcludeDirs
+    )
+    setRows(nextRows)
+    setErrorMessage(null)
+    setStatusMessage(
+      excludedCount > 0
+        ? t('progress.excludeDirsApplied', { count: excludedCount })
+        : t('progress.excludeDirsNoMatch')
+    )
+  }
+
+  // Clear resets URLs, Basic Auth, excluded directories, fetched list, and VRT results while preserving outputDir and settings
   const handleClear = () => {
     setSiteA({ ...EMPTY_SITE })
     setSiteB({ ...EMPTY_SITE })
+    setExcludeDirsText('')
     setRows([])
     setStatusMessage(null)
     setErrorMessage(null)
@@ -311,6 +338,8 @@ export function App() {
         <SidebarNav
           browserStatus={browserStatus}
           outputDir={outputDir}
+          excludeDirsText={excludeDirsText}
+          hasValidExcludeDirs={parsedExcludeDirs.length > 0}
           settings={settings}
           isCrawling={isCrawling}
           isRunningVrt={isRunningVrt}
@@ -320,6 +349,8 @@ export function App() {
           progress={progress}
           reportPath={reportPath}
           onOutputDirChange={setOutputDir}
+          onExcludeDirsTextChange={setExcludeDirsText}
+          onApplyExcludeDirs={handleApplyExcludeDirs}
           onBrowseOutputDir={handleBrowseOutputDir}
           onSettingsChange={setSettings}
           onFetchUrls={handleFetchUrls}

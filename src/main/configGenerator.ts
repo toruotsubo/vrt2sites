@@ -2,6 +2,7 @@ import fs from 'fs/promises'
 import path from 'path'
 import { t } from '../locales'
 import { getRowDevices } from '../shared/pagesJson'
+import { normalizeExcludedDirectories } from '../shared/sanitize'
 import type { AlignedUrlRow, SiteConfig, VrtSettings } from '../shared/types'
 
 interface VrtConfigGenerationInput {
@@ -10,6 +11,7 @@ interface VrtConfigGenerationInput {
   siteB: SiteConfig
   rows: AlignedUrlRow[]
   settings: VrtSettings
+  excludeDirs?: string[]
   generatedAt: string
 }
 
@@ -33,7 +35,8 @@ function serializeSiteAuth(site: SiteConfig, envVarName: string): string {
  * Basic Auth passwords are NEVER written in plaintext.
  */
 export async function generateVrtConfigFile(input: VrtConfigGenerationInput): Promise<string> {
-  const { outputDir, siteA, siteB, rows, settings, generatedAt } = input
+  const { outputDir, siteA, siteB, rows, settings, excludeDirs, generatedAt } = input
+  const normalizedExcludeDirs = normalizeExcludedDirectories(excludeDirs)
   const checkedRows = rows.filter((r) => r.existsInBoth && r.checked)
   const targetPaths = checkedRows.map((r) => r.path)
   const customPages = checkedRows
@@ -80,6 +83,7 @@ export interface Vrt2SitesConfig {
     maxPages: number
     maxDepth: number
     pageTimeoutMs: number
+    excludeDirs: string[]
   }
   targetPaths: string[]
   pages?: Array<{
@@ -115,7 +119,8 @@ const config: Vrt2SitesConfig = {
   crawl: {
     maxPages: ${settings.maxPages},
     maxDepth: ${settings.maxDepth},
-    pageTimeoutMs: ${settings.pageTimeoutMs}
+    pageTimeoutMs: ${settings.pageTimeoutMs},
+    excludeDirs: ${JSON.stringify(normalizedExcludeDirs)}
   },
   targetPaths: ${JSON.stringify(targetPaths, null, 4).replace(/\n/g, '\n  ')}${customPagesField}
 }

@@ -4,7 +4,9 @@ import { formatBrowserError, formatHttpStatusError } from '../shared/errorMapper
 import {
   alignCrawledPages,
   extractBaseDirectory,
+  isPathExcluded,
   isWithinBaseDirectory,
+  normalizeExcludedDirectories,
   normalizeUrlPath,
   parseSiteUrl,
   resolveCrawlableUrl
@@ -28,6 +30,7 @@ async function crawlSingleSite(
   site: SiteConfig,
   siteLabel: string,
   limits: CrawlRequest['settings'],
+  excludeDirs: string[],
   onProgress: (event: ProgressEvent) => void,
   signal: AbortSignal
 ): Promise<{ pages: CrawledPage[]; warnings: string[] }> {
@@ -89,6 +92,9 @@ async function crawlSingleSite(
         }
 
         const normalizedPath = normalizeUrlPath(finalUrl, baseDir)
+        if (isPathExcluded(normalizedPath, excludeDirs)) {
+          continue
+        }
         if (visitedPaths.has(normalizedPath)) {
           continue
         }
@@ -130,6 +136,9 @@ async function crawlSingleSite(
             }
             const resolvedStr = resolved.toString()
             const resolvedPath = normalizeUrlPath(resolved, baseDir)
+            if (isPathExcluded(resolvedPath, excludeDirs)) {
+              continue
+            }
             if (!visitedPaths.has(resolvedPath) && !queuedUrls.has(resolvedStr)) {
               queuedUrls.add(resolvedStr)
               queue.push({ url: resolvedStr, depth: item.depth + 1 })
@@ -181,6 +190,8 @@ export async function crawlTwoSites(
     throw new Error(t('errors.invalidUrlB'))
   }
 
+  const excludeDirs = normalizeExcludedDirectories(request.excludeDirs)
+
   const browser = await launchSystemBrowser()
   try {
     const resultA = await crawlSingleSite(
@@ -188,6 +199,7 @@ export async function crawlTwoSites(
       request.siteA,
       t('site.siteATitle'),
       request.settings,
+      excludeDirs,
       onProgress,
       signal
     )
@@ -207,6 +219,7 @@ export async function crawlTwoSites(
       request.siteB,
       t('site.siteBTitle'),
       request.settings,
+      excludeDirs,
       onProgress,
       signal
     )

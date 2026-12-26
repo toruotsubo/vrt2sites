@@ -519,6 +519,7 @@ export async function runVrtComparison(
     siteB,
     rows,
     settings,
+    excludeDirs: request.excludeDirs,
     generatedAt: executedAt
   })
 
