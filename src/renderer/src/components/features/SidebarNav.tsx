@@ -343,35 +343,51 @@ export function SidebarNav({
 
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-2">
-                <Label htmlFor="setting-color-threshold" className="text-xs">
-                  {t('settings.colorThreshold')}
+                <Label htmlFor="setting-warn-diff" className="text-xs">
+                  {t('settings.warnDiffPercent')}
                 </Label>
                 <Input
-                  id="setting-color-threshold"
+                  id="setting-warn-diff"
                   type="number"
-                  step={0.05}
-                  min={0}
-                  max={1}
-                  disabled={isBusy}
-                  value={settings.colorThreshold}
-                  onChange={(e) => updateNumberSetting('colorThreshold', e.target.value, 0, 1)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="setting-max-diff" className="text-xs">
-                  {t('settings.maxDiffPercent')}
-                </Label>
-                <Input
-                  id="setting-max-diff"
-                  type="number"
-                  step={0.05}
+                  step={0.5}
                   min={0}
                   max={100}
                   disabled={isBusy}
-                  value={settings.maxDiffPercent}
-                  onChange={(e) => updateNumberSetting('maxDiffPercent', e.target.value, 0, 100)}
+                  value={settings.warnDiffPercent}
+                  onChange={(e) => updateNumberSetting('warnDiffPercent', e.target.value, 0, 100)}
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="setting-ng-diff" className="text-xs">
+                  {t('settings.ngDiffPercent')}
+                </Label>
+                <Input
+                  id="setting-ng-diff"
+                  type="number"
+                  step={0.5}
+                  min={0}
+                  max={100}
+                  disabled={isBusy}
+                  value={settings.ngDiffPercent}
+                  onChange={(e) => updateNumberSetting('ngDiffPercent', e.target.value, 0, 100)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="setting-color-threshold" className="text-xs">
+                {t('settings.colorThreshold')}
+              </Label>
+              <Input
+                id="setting-color-threshold"
+                type="number"
+                step={0.05}
+                min={0}
+                max={1}
+                disabled={isBusy}
+                value={settings.colorThreshold}
+                onChange={(e) => updateNumberSetting('colorThreshold', e.target.value, 0, 1)}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2">

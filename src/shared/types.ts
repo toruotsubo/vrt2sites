@@ -16,7 +16,8 @@ export interface VrtSettings {
   spWidth: number
   spHeight: number
   colorThreshold: number
-  maxDiffPercent: number
+  warnDiffPercent: number
+  ngDiffPercent: number
   maxPages: number
   maxDepth: number
   pageTimeoutMs: number
@@ -30,7 +31,8 @@ export const DEFAULT_VRT_SETTINGS: VrtSettings = {
   spWidth: 375,
   spHeight: 812,
   colorThreshold: 0.1,
-  maxDiffPercent: 0.1,
+  warnDiffPercent: 2,
+  ngDiffPercent: 10,
   maxPages: 100,
   maxDepth: 4,
   pageTimeoutMs: 60000,
@@ -46,7 +48,7 @@ export interface CrawledPage {
 
 export type DeviceType = 'pc' | 'sp'
 
-export type VrtDeviceStatus = 'pending' | 'ok' | 'ng' | 'error' | 'skipped'
+export type VrtDeviceStatus = 'pending' | 'ok' | 'warn' | 'ng' | 'error' | 'skipped'
 
 export type PageAction =
   | { type: 'click'; selector: string }
@@ -130,9 +132,11 @@ export interface VrtRequest {
 export interface VrtSummary {
   totalChecked: number
   pcOk: number
+  pcWarn: number
   pcNg: number
   pcError: number
   spOk: number
+  spWarn: number
   spNg: number
   spError: number
   executedAt: string

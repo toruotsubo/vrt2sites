@@ -51,6 +51,19 @@ function createSolidPng(width: number, height: number, r: number, g: number, b: 
   return PNG.sync.write(png)
 }
 
+function createPartialDiffPng(width: number, height: number, diffPixelCount: number): Buffer {
+  const png = new PNG({ width, height })
+  for (let i = 0; i < width * height; i++) {
+    const idx = i << 2
+    const isDiff = i < diffPixelCount
+    png.data[idx] = isDiff ? 0 : 255
+    png.data[idx + 1] = isDiff ? 0 : 255
+    png.data[idx + 2] = isDiff ? 0 : 255
+    png.data[idx + 3] = 255
+  }
+  return PNG.sync.write(png)
+}
+
 function runUnitTests(): void {
   // 1. Filename sanitization rules from AGENTS.md
   assert.equal(sanitizePagePathForFilename('/'), 'index')
@@ -138,15 +151,29 @@ function runUnitTests(): void {
   assert.equal(aligned[1].existsInBoth, false)
   assert.equal(aligned[1].checked, false)
 
-  // 5. Image diff & height-mismatch padding
+  // 5. Image diff, 3-level threshold (ok / warn / ng) & height-mismatch padding
   const whiteA = createSolidPng(100, 100, 255, 255, 255)
   const whiteB = createSolidPng(100, 100, 255, 255, 255)
-  const sameResult = comparePngBuffers(whiteA, whiteB, 0.1, 0.1)
+  const sameResult = comparePngBuffers(whiteA, whiteB, 0.1, 2, 10)
+  assert.equal(sameResult.status, 'ok')
   assert.equal(sameResult.passed, true)
   assert.equal(sameResult.diffPixels, 0)
 
+  // Identical images stay OK even when thresholds are set to 0%
+  const zeroThresholdSame = comparePngBuffers(whiteA, whiteB, 0.1, 0, 0)
+  assert.equal(zeroThresholdSame.status, 'ok')
+
+  // Boundary checks on 100x100 (10,000px) with default 2% warn / 10% ng
+  assert.equal(comparePngBuffers(whiteA, createPartialDiffPng(100, 100, 199), 0.1, 2, 10).status, 'ok')
+  assert.equal(comparePngBuffers(whiteA, createPartialDiffPng(100, 100, 200), 0.1, 2, 10).status, 'warn')
+  assert.equal(comparePngBuffers(whiteA, createPartialDiffPng(100, 100, 999), 0.1, 2, 10).status, 'warn')
+  assert.equal(comparePngBuffers(whiteA, createPartialDiffPng(100, 100, 1000), 0.1, 2, 10).status, 'ng')
+  // Custom threshold: 10% diff becomes warn when warn=5%, ng=20%
+  assert.equal(comparePngBuffers(whiteA, createPartialDiffPng(100, 100, 1000), 0.1, 5, 20).status, 'warn')
+
   const blueTall = createSolidPng(100, 140, 30, 60, 200)
-  const diffResult = comparePngBuffers(whiteA, blueTall, 0.1, 0.1)
+  const diffResult = comparePngBuffers(whiteA, blueTall, 0.1, 2, 10)
+  assert.equal(diffResult.status, 'ng')
   assert.equal(diffResult.passed, false)
   assert.equal(diffResult.totalPixels, 100 * 140)
   assert.ok(diffResult.diffPixels > 0)
@@ -411,7 +438,7 @@ async function runEndToEndTest(): Promise<void> {
               document.body.appendChild(a);
             </script>
             </body></html>`,
-      '/diff.html': `<!doctype html><html><head><title>Diff Page</title><style>body{margin:0;background:#ffffff;padding:24px}.box{width:200px;height:120px;background:#2563eb;}</style></head>
+      '/diff.html': `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Diff Page</title><style>body{margin:0;background:#ffffff;padding:24px}.box{width:200px;height:120px;background:#2563eb;}</style></head>
             <body><h1>Version A</h1><div class="box"></div></body></html>`,
       '/only-a.html': `<!doctype html><html><head><title>Only A</title></head><body>Only A</body></html>`,
       '/js-page.html': `<!doctype html><html><head><title>JS Page</title><style>body{margin:0;background:#f8fafc;padding:24px}</style></head><body>JS Rendered Same</body></html>`
@@ -433,7 +460,7 @@ async function runEndToEndTest(): Promise<void> {
               document.body.appendChild(a);
             </script>
             </body></html>`,
-      '/diff.html': `<!doctype html><html><head><title>Diff Page</title><style>body{margin:0;background:#ffffff;padding:24px}.box{width:200px;height:260px;background:#dc2626;}</style></head>
+      '/diff.html': `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Diff Page</title><style>body{margin:0;background:#ffffff;padding:24px}.box{width:200px;height:260px;background:#dc2626;}</style></head>
             <body><h1>Version B Changed</h1><div class="box"></div></body></html>`,
       '/js-page.html': `<!doctype html><html><head><title>JS Page</title><style>body{margin:0;background:#f8fafc;padding:24px}</style></head><body>JS Rendered Same</body></html>`
     },
@@ -502,8 +529,10 @@ async function runEndToEndTest(): Promise<void> {
 
     assert.equal(vrtRes.summary.totalChecked, 2)
     assert.equal(vrtRes.summary.pcOk, 1)
-    assert.equal(vrtRes.summary.pcNg, 1)
+    assert.equal(vrtRes.summary.pcWarn, 1)
+    assert.equal(vrtRes.summary.pcNg, 0)
     assert.equal(vrtRes.summary.spOk, 1)
+    assert.equal(vrtRes.summary.spWarn, 0)
     assert.equal(vrtRes.summary.spNg, 1)
 
     // Verify exact screenshot naming conventions
@@ -528,6 +557,8 @@ async function runEndToEndTest(): Promise<void> {
     assert.equal(reportContent.includes(SECRET_PASSWORD), false, 'Password leaked in report.html!')
     assert.ok(configContent.includes('VRT_SITE_A_PASSWORD'), 'Missing env placeholder in vrt.config.ts')
     assert.ok(reportContent.includes('./screenshots/diff.html_pc_diff.png'), 'Missing relative diff link in report.html')
+    assert.ok(reportContent.includes('class="badge badge-warn clickable"'), 'Missing clickable warn badge in report.html')
+    assert.ok(reportContent.includes('class="badge badge-ng clickable"'), 'Missing clickable ng badge in report.html')
     assert.ok(reportContent.includes('data-tab="sideBySide"'), 'Missing sideBySide tab in report.html diff modal')
     assert.ok(reportContent.includes('data-diff-info="差分ピクセル:'), 'Missing diff pixel info in report.html diff modal')
     assert.ok(reportContent.includes('data-title="差分確認 - /diff.html (PC)"'), 'Missing formatted modal title in report.html')

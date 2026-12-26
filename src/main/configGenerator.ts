@@ -76,7 +76,8 @@ export interface Vrt2SitesConfig {
   comparison: {
     fullPage: boolean
     colorThreshold: number
-    maxDiffPercent: number
+    warnDiffPercent: number
+    ngDiffPercent: number
     fixedElementsMode: 'keep' | 'unfix' | 'hide'
   }
   crawl: {
@@ -113,7 +114,8 @@ const config: Vrt2SitesConfig = {
   comparison: {
     fullPage: true,
     colorThreshold: ${settings.colorThreshold},
-    maxDiffPercent: ${settings.maxDiffPercent},
+    warnDiffPercent: ${settings.warnDiffPercent},
+    ngDiffPercent: ${settings.ngDiffPercent},
     fixedElementsMode: ${JSON.stringify(settings.fixedElementsMode)}
   },
   crawl: {

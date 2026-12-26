@@ -32,7 +32,7 @@ function renderStatusCell(
     return `<span class="badge badge-ok">${escapeHtml(labels.ok)}${escapeHtml(pct)}</span>`
   }
 
-  if (result.status === 'ng') {
+  if (result.status === 'warn' || result.status === 'ng') {
     const pct = result.diffPercent !== undefined ? ` (${result.diffPercent}%)` : ''
     const diffSrc = result.diffImageRelPath ? `./${result.diffImageRelPath}` : ''
     const siteASrc = result.siteAScreenshotRelPath ? `./${result.siteAScreenshotRelPath}` : ''
@@ -46,7 +46,9 @@ function renderStatusCell(
             diffPercent: result.diffPercent ?? 0
           })
         : ''
-    return `<button type="button" class="badge badge-ng clickable" data-title="${escapeHtml(modalTitle)}" data-diff-info="${escapeHtml(diffInfo)}" data-diff="${escapeHtml(diffSrc)}" data-sitea="${escapeHtml(siteASrc)}" data-siteb="${escapeHtml(siteBSrc)}">${escapeHtml(labels.ng)}${escapeHtml(pct)}</button>`
+    const badgeClass = result.status === 'warn' ? 'badge-warn' : 'badge-ng'
+    const labelText = result.status === 'warn' ? labels.warn : labels.ng
+    return `<button type="button" class="badge ${badgeClass} clickable" data-title="${escapeHtml(modalTitle)}" data-diff-info="${escapeHtml(diffInfo)}" data-diff="${escapeHtml(diffSrc)}" data-sitea="${escapeHtml(siteASrc)}" data-siteb="${escapeHtml(siteBSrc)}">${escapeHtml(labelText)}${escapeHtml(pct)}</button>`
   }
 
   if (result.status === 'error') {
@@ -118,10 +120,12 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
       --accent-fg: hsl(222.2, 47.4%, 11.2%);
       --ok-bg: #dcfce7;
       --ok-fg: #15803d;
+      --warn-bg: #fef9c3;
+      --warn-fg: #a16207;
       --ng-bg: #fee2e2;
       --ng-fg: #b91c1c;
-      --err-bg: #fef3c7;
-      --err-fg: #b45309;
+      --err-bg: #ffedd5;
+      --err-fg: #c2410c;
       --pending-bg: #f1f5f9;
       --pending-fg: #64748b;
     }
@@ -174,6 +178,7 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
       border: none;
     }
     .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
     .badge-ng { background: var(--ng-bg); color: var(--ng-fg); }
     .badge-err { background: var(--err-bg); color: var(--err-fg); }
     .badge-pending, .badge-unmatched { background: var(--pending-bg); color: var(--pending-fg); }
@@ -348,11 +353,11 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
       </div>
       <div class="card">
         <div class="card-label">${escapeHtml(msg.pcSummary)}</div>
-        <div class="card-value">OK: ${summary.pcOk} / NG: ${summary.pcNg} / ${escapeHtml(msg.error)}: ${summary.pcError}</div>
+        <div class="card-value">OK: ${summary.pcOk} / ${escapeHtml(msg.warn)}: ${summary.pcWarn} / NG: ${summary.pcNg} / ${escapeHtml(msg.error)}: ${summary.pcError}</div>
       </div>
       <div class="card">
         <div class="card-label">${escapeHtml(msg.spSummary)}</div>
-        <div class="card-value">OK: ${summary.spOk} / NG: ${summary.spNg} / ${escapeHtml(msg.error)}: ${summary.spError}</div>
+        <div class="card-value">OK: ${summary.spOk} / ${escapeHtml(msg.warn)}: ${summary.spWarn} / NG: ${summary.spNg} / ${escapeHtml(msg.error)}: ${summary.spError}</div>
       </div>
     </div>
 
@@ -464,7 +469,7 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
       }
 
       document.addEventListener('click', function (e) {
-        var trigger = e.target.closest('button.badge-ng');
+        var trigger = e.target.closest('button.badge-ng, button.badge-warn');
         if (!trigger) return;
         currentSources.diff = trigger.getAttribute('data-diff') || '';
         currentSources.siteA = trigger.getAttribute('data-sitea') || '';

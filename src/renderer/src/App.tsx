@@ -281,8 +281,10 @@ export function App() {
         setStatusMessage(
           t('progress.vrtDone', {
             pcOk: response.summary.pcOk,
+            pcWarn: response.summary.pcWarn,
             pcNg: response.summary.pcNg,
             spOk: response.summary.spOk,
+            spWarn: response.summary.spWarn,
             spNg: response.summary.spNg
           })
         )

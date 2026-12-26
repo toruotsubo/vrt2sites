@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   FileJson,
   Globe2,
@@ -32,14 +33,15 @@ interface UrlComparisonTableProps {
 function DeviceStatusIcons({
   device,
   result,
-  onClickNg
+  onClickDiff
 }: {
   device: DeviceType
   result: DeviceComparisonResult
-  onClickNg: () => void
+  onClickDiff: () => void
 }) {
   const deviceLabel = device === 'pc' ? t('table.pcLabel') : t('table.spLabel')
   const isOk = result.status === 'ok'
+  const isWarn = result.status === 'warn'
   const isNg = result.status === 'ng'
   const isErr = result.status === 'error'
   const isSkipped = result.status === 'skipped'
@@ -66,6 +68,10 @@ function DeviceStatusIcons({
     ? t('table.okTooltip', { device: deviceLabel, percent: result.diffPercent ?? 0 })
     : t('table.pendingTooltip', { device: deviceLabel })
 
+  const warnTitle = isWarn
+    ? t('table.warnTooltip', { device: deviceLabel, percent: result.diffPercent ?? 0 })
+    : t('table.pendingTooltip', { device: deviceLabel })
+
   const ngTitle = isNg
     ? t('table.ngTooltip', { device: deviceLabel, percent: result.diffPercent ?? 0 })
     : isErr
@@ -87,12 +93,27 @@ function DeviceStatusIcons({
           )}
         />
       </span>
+      {isWarn ? (
+        <button
+          type="button"
+          title={warnTitle}
+          aria-label={warnTitle}
+          onClick={onClickDiff}
+          className="inline-flex items-center rounded-sm transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <AlertTriangle className="h-4 w-4 text-warning" />
+        </button>
+      ) : (
+        <span title={warnTitle} aria-label={warnTitle} className="inline-flex items-center">
+          <AlertTriangle className="h-4 w-4 text-muted-foreground/35" />
+        </span>
+      )}
       {isNg ? (
         <button
           type="button"
           title={ngTitle}
           aria-label={ngTitle}
-          onClick={onClickNg}
+          onClick={onClickDiff}
           className="inline-flex items-center rounded-sm transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <XCircle className="h-4 w-4 text-destructive" />
@@ -212,7 +233,7 @@ export function UrlComparisonTable({
               <thead>
                 <tr className="border-b bg-muted/50 text-left text-xs font-medium text-muted-foreground">
                   <th className="w-12 px-4 py-3 text-center">{t('table.colTarget')}</th>
-                  <th className="w-44 px-4 py-3">{t('table.colStatus')}</th>
+                  <th className="w-56 whitespace-nowrap px-4 py-3">{t('table.colStatus')}</th>
                   <th className="px-4 py-3">{t('table.colSiteA')}</th>
                   <th className="px-4 py-3">{t('table.colSiteB')}</th>
                 </tr>
@@ -250,12 +271,12 @@ export function UrlComparisonTable({
                             <DeviceStatusIcons
                               device="pc"
                               result={row.pc}
-                              onClickNg={() => onOpenDiff(row, 'pc')}
+                              onClickDiff={() => onOpenDiff(row, 'pc')}
                             />
                             <DeviceStatusIcons
                               device="sp"
                               result={row.sp}
-                              onClickNg={() => onOpenDiff(row, 'sp')}
+                              onClickDiff={() => onOpenDiff(row, 'sp')}
                             />
                           </div>
                         ) : (

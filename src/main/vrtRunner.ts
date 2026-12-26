@@ -42,8 +42,10 @@ export function comparePngBuffers(
   bufferA: Buffer,
   bufferB: Buffer,
   colorThreshold: number,
-  maxDiffPercent: number
+  warnDiffPercent: number,
+  ngDiffPercent: number
 ): {
+  status: 'ok' | 'warn' | 'ng'
   passed: boolean
   diffPixels: number
   totalPixels: number
@@ -65,9 +67,18 @@ export function comparePngBuffers(
 
   const totalPixels = width * height
   const diffPercent = totalPixels > 0 ? Number(((diffPixels / totalPixels) * 100).toFixed(4)) : 0
-  const passed = diffPercent <= maxDiffPercent
+  let status: 'ok' | 'warn' | 'ng' = 'ok'
+  if (diffPercent > 0) {
+    if (diffPercent >= ngDiffPercent) {
+      status = 'ng'
+    } else if (diffPercent >= warnDiffPercent) {
+      status = 'warn'
+    }
+  }
+  const passed = status === 'ok'
 
   return {
+    status,
     passed,
     diffPixels,
     totalPixels,
@@ -607,12 +618,13 @@ export async function runVrtComparison(
               bufA,
               bufB,
               settings.colorThreshold,
-              settings.maxDiffPercent
+              settings.warnDiffPercent,
+              settings.ngDiffPercent
             )
 
             const pageKey = rowPageKeys.get(row) ?? sanitizePagePathForFilename(row.path)
 
-            if (comparison.passed) {
+            if (comparison.status === 'ok') {
               const filename = `${pageKey}_${device.type}.png`
               await fs.writeFile(path.join(screenshotsDir, filename), bufA)
               result = {
@@ -634,7 +646,7 @@ export async function runVrtComparison(
               ])
 
               result = {
-                status: 'ng',
+                status: comparison.status,
                 diffPixels: comparison.diffPixels,
                 totalPixels: comparison.totalPixels,
                 diffPercent: comparison.diffPercent,
@@ -667,9 +679,11 @@ export async function runVrtComparison(
   const summary: VrtSummary = {
     totalChecked: checkedRows.length,
     pcOk: checkedRows.filter((r) => r.pc.status === 'ok').length,
+    pcWarn: checkedRows.filter((r) => r.pc.status === 'warn').length,
     pcNg: checkedRows.filter((r) => r.pc.status === 'ng').length,
     pcError: checkedRows.filter((r) => r.pc.status === 'error').length,
     spOk: checkedRows.filter((r) => r.sp.status === 'ok').length,
+    spWarn: checkedRows.filter((r) => r.sp.status === 'warn').length,
     spNg: checkedRows.filter((r) => r.sp.status === 'ng').length,
     spError: checkedRows.filter((r) => r.sp.status === 'error').length,
     executedAt
