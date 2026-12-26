@@ -528,6 +528,9 @@ async function runEndToEndTest(): Promise<void> {
     assert.equal(reportContent.includes(SECRET_PASSWORD), false, 'Password leaked in report.html!')
     assert.ok(configContent.includes('VRT_SITE_A_PASSWORD'), 'Missing env placeholder in vrt.config.ts')
     assert.ok(reportContent.includes('./screenshots/diff.html_pc_diff.png'), 'Missing relative diff link in report.html')
+    assert.ok(reportContent.includes('data-tab="sideBySide"'), 'Missing sideBySide tab in report.html diff modal')
+    assert.ok(reportContent.includes('data-diff-info="差分ピクセル:'), 'Missing diff pixel info in report.html diff modal')
+    assert.ok(reportContent.includes('data-title="差分確認 - /diff.html (PC)"'), 'Missing formatted modal title in report.html')
 
     console.log('[PASS] End-to-end crawl + VRT + config + HTML report + security verification succeeded')
   } finally {

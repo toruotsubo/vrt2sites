@@ -1,6 +1,6 @@
 import fs from 'fs/promises'
 import path from 'path'
-import { getLocale, getMessages } from '../locales'
+import { getLocale, getMessages, t } from '../locales'
 import { getRowDisplayPath } from '../shared/pagesJson'
 import type { AlignedUrlRow, DeviceComparisonResult, SiteConfig, VrtSummary } from '../shared/types'
 
@@ -37,7 +37,16 @@ function renderStatusCell(
     const diffSrc = result.diffImageRelPath ? `./${result.diffImageRelPath}` : ''
     const siteASrc = result.siteAScreenshotRelPath ? `./${result.siteAScreenshotRelPath}` : ''
     const siteBSrc = result.siteBScreenshotRelPath ? `./${result.siteBScreenshotRelPath}` : ''
-    return `<button type="button" class="badge badge-ng clickable" data-path="${escapeHtml(pagePath)}" data-device="${escapeHtml(deviceLabel)}" data-diff="${escapeHtml(diffSrc)}" data-sitea="${escapeHtml(siteASrc)}" data-siteb="${escapeHtml(siteBSrc)}" data-percent="${escapeHtml(String(result.diffPercent ?? ''))}">${escapeHtml(labels.ng)}${escapeHtml(pct)}</button>`
+    const modalTitle = t('modal.title', { path: pagePath, device: deviceLabel })
+    const diffInfo =
+      result.diffPixels !== undefined && result.totalPixels !== undefined
+        ? t('modal.diffInfo', {
+            diffPixels: result.diffPixels.toLocaleString(),
+            totalPixels: result.totalPixels.toLocaleString(),
+            diffPercent: result.diffPercent ?? 0
+          })
+        : ''
+    return `<button type="button" class="badge badge-ng clickable" data-title="${escapeHtml(modalTitle)}" data-diff-info="${escapeHtml(diffInfo)}" data-diff="${escapeHtml(diffSrc)}" data-sitea="${escapeHtml(siteASrc)}" data-siteb="${escapeHtml(siteBSrc)}">${escapeHtml(labels.ng)}${escapeHtml(pct)}</button>`
   }
 
   if (result.status === 'error') {
@@ -57,7 +66,10 @@ function renderStatusCell(
  */
 export async function generateHtmlReport(input: HtmlReportInput): Promise<string> {
   const { outputDir, siteA, siteB, rows, summary } = input
-  const msg = getMessages().report
+  const messages = getMessages()
+  const msg = messages.report
+  const modalMsg = messages.modal
+  const tableMsg = messages.table
 
   const tableRowsHtml = rows
     .map((row) => {
@@ -70,10 +82,10 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
           ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;">JSON (${row.actions.length} actions)</div>`
           : ''
       const pcHtml = row.existsInBoth
-        ? renderStatusCell(row.pc, displayPath, 'PC', msg)
+        ? renderStatusCell(row.pc, displayPath, tableMsg.pcLabel, msg)
         : `<span class="badge badge-unmatched">-</span>`
       const spHtml = row.existsInBoth
-        ? renderStatusCell(row.sp, displayPath, 'SP', msg)
+        ? renderStatusCell(row.sp, displayPath, tableMsg.spLabel, msg)
         : `<span class="badge badge-unmatched">-</span>`
 
       return `<tr class="${rowClass}">
@@ -94,11 +106,16 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
   <title>${escapeHtml(msg.pageTitle)}</title>
   <style>
     :root {
-      --bg: #f8fafc;
+      --bg: hsl(210, 20%, 98%);
       --card: #ffffff;
-      --border: #e2e8f0;
-      --fg: #0f172a;
-      --muted: #64748b;
+      --border: hsl(214.3, 31.8%, 91.4%);
+      --fg: hsl(222.2, 84%, 4.9%);
+      --muted: hsl(215.4, 16.3%, 46.9%);
+      --muted-bg: hsl(210, 40%, 96.1%);
+      --secondary: hsl(210, 40%, 96.1%);
+      --secondary-fg: hsl(222.2, 47.4%, 11.2%);
+      --accent: hsl(210, 40%, 94%);
+      --accent-fg: hsl(222.2, 47.4%, 11.2%);
       --ok-bg: #dcfce7;
       --ok-fg: #15803d;
       --ng-bg: #fee2e2;
@@ -163,33 +180,156 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
     .clickable { cursor: pointer; transition: filter 0.15s; }
     .clickable:hover { filter: brightness(0.95); }
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7);
-      display: none; align-items: center; justify-content: center; padding: 24px; z-index: 100;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: hsla(222.2, 84%, 4.9%, 0.6);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
     }
     .modal-backdrop.open { display: flex; }
     .modal {
-      background: var(--card); border-radius: 12px; max-width: 92vw; max-height: 92vh;
-      width: 1040px; display: flex; flex-direction: column; overflow: hidden;
+      position: relative;
+      background: var(--card);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 92vw;
+      max-width: 1024px;
+      max-height: 90vh;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow: hidden;
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
     }
-    .modal-header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 16px 20px; border-bottom: 1px solid var(--border);
-    }
-    .modal-title { font-weight: 600; font-size: 16px; }
     .modal-close {
-      background: transparent; border: 1px solid var(--border); border-radius: 8px;
-      padding: 6px 12px; cursor: pointer; font-size: 13px;
+      position: absolute;
+      right: 16px;
+      top: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: transparent;
+      border-radius: 6px;
+      padding: 4px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s;
     }
+    .modal-close:hover { background: var(--accent); color: var(--fg); }
+    .modal-close:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+    .modal-header {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-align: left;
+      padding-right: 32px;
+    }
+    .modal-title {
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.025em;
+      margin: 0;
+    }
+    .modal-desc {
+      font-size: 14px;
+      color: var(--muted);
+      margin: 0;
+    }
+    .modal-desc:empty { display: none; }
     .modal-tabs {
-      display: flex; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: #f8fafc;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
     }
     .tab-btn {
-      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--card); cursor: pointer; font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--fg);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.15s, color 0.15s;
     }
-    .tab-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
-    .modal-body { overflow: auto; padding: 20px; text-align: center; background: #e2e8f0; }
-    .modal-body img { max-width: 100%; height: auto; background: #ffffff; box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+    .tab-btn:hover { background: var(--accent); color: var(--accent-fg); }
+    .tab-btn.active {
+      background: var(--secondary);
+      color: var(--secondary-fg);
+      box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+    .tab-btn.active:hover { background: hsla(210, 40%, 96.1%, 0.8); }
+    .tab-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+    .modal-body {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      border-radius: 8px;
+      background: var(--muted-bg);
+      padding: 16px;
+    }
+    .modal-single {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .modal-single.hidden { display: none; }
+    .modal-single img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+    .modal-side-by-side {
+      display: none;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .modal-side-by-side.active { display: grid; }
+    .side-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .side-col.hidden { display: none; }
+    .side-col-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-align: left;
+    }
+    .side-col img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    }
+    @media (max-width: 767px) {
+      .modal-side-by-side { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
@@ -234,19 +374,42 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
     </div>
   </div>
 
-  <div id="diffModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div id="diffModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal">
+      <button id="modalClose" type="button" class="modal-close" aria-label="${escapeHtml(modalMsg.close)}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </svg>
+      </button>
       <div class="modal-header">
-        <div id="modalTitle" class="modal-title">${escapeHtml(msg.modalTitle)}</div>
-        <button id="modalClose" type="button" class="modal-close">${escapeHtml(msg.close)}</button>
+        <h2 id="modalTitle" class="modal-title">${escapeHtml(msg.modalTitle)}</h2>
+        <p id="modalDesc" class="modal-desc"></p>
       </div>
       <div class="modal-tabs">
-        <button type="button" class="tab-btn active" data-tab="diff">${escapeHtml(msg.tabDiff)}</button>
-        <button type="button" class="tab-btn" data-tab="sitea">${escapeHtml(msg.tabSiteA)}</button>
-        <button type="button" class="tab-btn" data-tab="siteb">${escapeHtml(msg.tabSiteB)}</button>
+        <button type="button" class="tab-btn active" data-tab="diff">${escapeHtml(modalMsg.tabDiff)}</button>
+        <button type="button" class="tab-btn" data-tab="siteA">${escapeHtml(modalMsg.tabSiteA)}</button>
+        <button type="button" class="tab-btn" data-tab="siteB">${escapeHtml(modalMsg.tabSiteB)}</button>
+        <button type="button" class="tab-btn" data-tab="sideBySide">${escapeHtml(modalMsg.tabSideBySide)}</button>
       </div>
-      <div class="modal-body">
-        <img id="modalImg" src="" alt="diff" />
+      <div id="modalBody" class="modal-body">
+        <div id="modalSingle" class="modal-single">
+          <img id="modalImg" src="" alt="" />
+        </div>
+        <div id="modalSideBySide" class="modal-side-by-side">
+          <div id="sideColSiteA" class="side-col">
+            <div class="side-col-label">${escapeHtml(modalMsg.tabSiteA)}</div>
+            <img id="sideImgSiteA" src="" alt="${escapeHtml(modalMsg.tabSiteA)}" />
+          </div>
+          <div id="sideColDiff" class="side-col">
+            <div class="side-col-label">${escapeHtml(modalMsg.tabDiff)}</div>
+            <img id="sideImgDiff" src="" alt="${escapeHtml(modalMsg.tabDiff)}" />
+          </div>
+          <div id="sideColSiteB" class="side-col">
+            <div class="side-col-label">${escapeHtml(modalMsg.tabSiteB)}</div>
+            <img id="sideImgSiteB" src="" alt="${escapeHtml(modalMsg.tabSiteB)}" />
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -255,28 +418,59 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
     (function () {
       var backdrop = document.getElementById('diffModal');
       var titleEl = document.getElementById('modalTitle');
+      var descEl = document.getElementById('modalDesc');
+      var bodyEl = document.getElementById('modalBody');
+      var singleWrap = document.getElementById('modalSingle');
       var imgEl = document.getElementById('modalImg');
+      var sideWrap = document.getElementById('modalSideBySide');
+      var sideColSiteA = document.getElementById('sideColSiteA');
+      var sideColDiff = document.getElementById('sideColDiff');
+      var sideColSiteB = document.getElementById('sideColSiteB');
+      var sideImgSiteA = document.getElementById('sideImgSiteA');
+      var sideImgDiff = document.getElementById('sideImgDiff');
+      var sideImgSiteB = document.getElementById('sideImgSiteB');
       var closeBtn = document.getElementById('modalClose');
       var tabBtns = document.querySelectorAll('.tab-btn');
-      var currentSources = { diff: '', sitea: '', siteb: '' };
+      var currentSources = { diff: '', siteA: '', siteB: '' };
+      var tabAlts = {
+        diff: ${JSON.stringify(modalMsg.tabDiff).replace(/</g, '\\u003c')},
+        siteA: ${JSON.stringify(modalMsg.tabSiteA).replace(/</g, '\\u003c')},
+        siteB: ${JSON.stringify(modalMsg.tabSiteB).replace(/</g, '\\u003c')}
+      };
 
       function setTab(tab) {
         tabBtns.forEach(function (btn) {
           btn.classList.toggle('active', btn.getAttribute('data-tab') === tab);
         });
-        imgEl.src = currentSources[tab] || '';
+        bodyEl.scrollTop = 0;
+
+        if (tab === 'sideBySide') {
+          singleWrap.classList.add('hidden');
+          sideWrap.classList.add('active');
+          sideColSiteA.classList.toggle('hidden', !currentSources.siteA);
+          sideColDiff.classList.toggle('hidden', !currentSources.diff);
+          sideColSiteB.classList.toggle('hidden', !currentSources.siteB);
+          sideImgSiteA.src = currentSources.siteA || '';
+          sideImgDiff.src = currentSources.diff || '';
+          sideImgSiteB.src = currentSources.siteB || '';
+        } else {
+          sideWrap.classList.remove('active');
+          singleWrap.classList.remove('hidden');
+          var src = currentSources[tab] || '';
+          imgEl.src = src;
+          imgEl.alt = tabAlts[tab] || '';
+          imgEl.style.display = src ? 'block' : 'none';
+        }
       }
 
       document.addEventListener('click', function (e) {
         var trigger = e.target.closest('button.badge-ng');
         if (!trigger) return;
         currentSources.diff = trigger.getAttribute('data-diff') || '';
-        currentSources.sitea = trigger.getAttribute('data-sitea') || '';
-        currentSources.siteb = trigger.getAttribute('data-siteb') || '';
-        var p = trigger.getAttribute('data-path') || '';
-        var dev = trigger.getAttribute('data-device') || '';
-        var pct = trigger.getAttribute('data-percent') || '';
-        titleEl.textContent = p + ' (' + dev + (pct ? ' / ' + pct + '%' : '') + ')';
+        currentSources.siteA = trigger.getAttribute('data-sitea') || '';
+        currentSources.siteB = trigger.getAttribute('data-siteb') || '';
+        titleEl.textContent = trigger.getAttribute('data-title') || '';
+        descEl.textContent = trigger.getAttribute('data-diff-info') || '';
         setTab('diff');
         backdrop.classList.add('open');
       });
