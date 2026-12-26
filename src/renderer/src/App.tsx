@@ -110,9 +110,23 @@ export function App() {
   }, [settings.language])
 
   useEffect(() => {
-    void window.vrt2sites.checkBrowser().then(setBrowserStatus).catch(() => {
-      setBrowserStatus({ available: false, error: t('browser.notFound') })
-    })
+    void window.vrt2sites
+      .checkBrowser()
+      .then((result) => {
+        setBrowserStatus(result)
+        if (result.available) {
+          setStatusMessage(
+            (prev) => prev ?? t('browser.detected', { browserName: result.browserName ?? '' })
+          )
+        } else {
+          setErrorMessage((prev) => prev ?? t('browser.notFound'))
+        }
+      })
+      .catch(() => {
+        const message = t('browser.notFound')
+        setBrowserStatus({ available: false, error: message })
+        setErrorMessage((prev) => prev ?? message)
+      })
 
     const unsubscribe = window.vrt2sites.onProgress((event) => {
       setProgress(event)

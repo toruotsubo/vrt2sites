@@ -11,7 +11,7 @@
     "downloadSampleJson": "サンプルJSONをダウンロード",
     "excludeDirsLabel": "除外ディレクトリ",
     "excludeDirsPlaceholder": "/blog/\n/news/（1行に1つ入力）",
-    "applyExcludeDirs": "除外を一覧に反映",
+    "applyExcludeDirs": "取得URL一覧に反映",
     "cancel": "中止",
     "outputDirLabel": "VRT結果出力先",
     "outputDirPlaceholder": "例: C:\\vrt-output",

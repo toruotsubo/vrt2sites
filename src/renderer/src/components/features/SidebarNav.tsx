@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import { t, type LanguagePreference } from '@locales/index'
 import type { BrowserCheckResult, FixedElementsMode, ProgressEvent, VrtSettings } from '@shared/types'
-import { Badge } from '@renderer/components/ui/badge'
 import { Button } from '@renderer/components/ui/button'
 import { Card, CardContent, CardHeader } from '@renderer/components/ui/card'
 import { Input } from '@renderer/components/ui/input'
@@ -90,18 +89,6 @@ export function SidebarNav({
 
   return (
     <aside className="flex w-full shrink-0 flex-col gap-6 md:w-80">
-      {browserStatus && (
-        <div>
-          {browserStatus.available ? (
-            <Badge variant="success">
-              {t('browser.detected', { browserName: browserStatus.browserName ?? '' })}
-            </Badge>
-          ) : (
-            <Badge variant="destructive">{t('browser.notFound')}</Badge>
-          )}
-        </div>
-      )}
-
       <Card>
         <CardContent className="space-y-4 pt-6">
           <div className="flex gap-2">
