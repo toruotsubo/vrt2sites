@@ -33,10 +33,12 @@ interface UrlComparisonTableProps {
 function DeviceStatusIcons({
   device,
   result,
+  disabled,
   onClickDiff
 }: {
   device: DeviceType
   result: DeviceComparisonResult
+  disabled: boolean
   onClickDiff: () => void
 }) {
   const deviceLabel = device === 'pc' ? t('table.pcLabel') : t('table.spLabel')
@@ -96,10 +98,11 @@ function DeviceStatusIcons({
       {isWarn ? (
         <button
           type="button"
+          disabled={disabled}
           title={warnTitle}
           aria-label={warnTitle}
           onClick={onClickDiff}
-          className="inline-flex items-center rounded-sm transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center rounded-sm transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
         >
           <AlertTriangle className="h-4 w-4 text-warning" />
         </button>
@@ -111,10 +114,11 @@ function DeviceStatusIcons({
       {isNg ? (
         <button
           type="button"
+          disabled={disabled}
           title={ngTitle}
           aria-label={ngTitle}
           onClick={onClickDiff}
-          className="inline-flex items-center rounded-sm transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex items-center rounded-sm transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
         >
           <XCircle className="h-4 w-4 text-destructive" />
         </button>
@@ -271,11 +275,13 @@ export function UrlComparisonTable({
                             <DeviceStatusIcons
                               device="pc"
                               result={row.pc}
+                              disabled={isBusy}
                               onClickDiff={() => onOpenDiff(row, 'pc')}
                             />
                             <DeviceStatusIcons
                               device="sp"
                               result={row.sp}
+                              disabled={isBusy}
                               onClickDiff={() => onOpenDiff(row, 'sp')}
                             />
                           </div>

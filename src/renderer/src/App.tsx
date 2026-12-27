@@ -261,6 +261,7 @@ export function App() {
     setErrorMessage(null)
     setStatusMessage(null)
     setProgress(null)
+    setDiffModalState((prev) => ({ ...prev, open: false }))
     setIsRunningVrt(true)
 
     try {
@@ -346,6 +347,7 @@ export function App() {
   }
 
   const handleOpenDiff = (row: AlignedUrlRow, device: DeviceType) => {
+    if (isBusy) return
     setDiffModalState({ open: true, row, device })
   }
 
