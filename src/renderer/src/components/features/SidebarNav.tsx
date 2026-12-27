@@ -17,6 +17,7 @@ import { t, type LanguagePreference } from '@locales/index'
 import type { BrowserCheckResult, FixedElementsMode, ProgressEvent, VrtSettings } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Card, CardContent, CardHeader } from '@renderer/components/ui/card'
+import { Checkbox } from '@renderer/components/ui/checkbox'
 import { Input } from '@renderer/components/ui/input'
 import { Label } from '@renderer/components/ui/label'
 
@@ -457,6 +458,27 @@ export function SidebarNav({
                 value={settings.pageTimeoutMs}
                 onChange={(e) => updateNumberSetting('pageTimeoutMs', e.target.value, 3000, 120000)}
               />
+            </div>
+
+            <div className="flex items-start gap-2 pt-1">
+              <Checkbox
+                id="setting-ignore-https-errors"
+                checked={settings.ignoreHttpsErrors}
+                disabled={isBusy}
+                onCheckedChange={(checked) =>
+                  onSettingsChange({
+                    ...settings,
+                    ignoreHttpsErrors: checked === true
+                  })
+                }
+                className="mt-0.5"
+              />
+              <Label
+                htmlFor="setting-ignore-https-errors"
+                className="cursor-pointer text-xs font-normal leading-snug text-muted-foreground"
+              >
+                {t('settings.ignoreHttpsErrors')}
+              </Label>
             </div>
 
             <div className="space-y-2">

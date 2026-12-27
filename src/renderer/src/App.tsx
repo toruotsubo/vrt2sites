@@ -179,7 +179,8 @@ export function App() {
         settings: {
           maxPages: settings.maxPages,
           maxDepth: settings.maxDepth,
-          pageTimeoutMs: settings.pageTimeoutMs
+          pageTimeoutMs: settings.pageTimeoutMs,
+          ignoreHttpsErrors: settings.ignoreHttpsErrors
         },
         excludeDirs: parsedExcludeDirs
       })

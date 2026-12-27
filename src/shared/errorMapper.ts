@@ -17,6 +17,11 @@ const NET_ERROR_PATTERNS: Array<{ pattern: RegExp; key: string }> = [
     key: 'errors.net.proxyFailed'
   },
   { pattern: /ERR_TOO_MANY_REDIRECTS/i, key: 'errors.net.tooManyRedirects' },
+  {
+    pattern:
+      /is interrupted by another navigation|Execution context was destroyed, most likely because of a navigation/i,
+    key: 'errors.net.navigationInterrupted'
+  },
   { pattern: /ERR_ABORTED/i, key: 'errors.net.aborted' },
   { pattern: /ERR_UNSAFE_PORT/i, key: 'errors.net.unsafePort' },
   { pattern: /ERR_INVALID_URL/i, key: 'errors.net.invalidUrl' },

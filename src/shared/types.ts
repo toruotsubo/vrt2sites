@@ -22,6 +22,7 @@ export interface VrtSettings {
   maxDepth: number
   pageTimeoutMs: number
   fixedElementsMode: FixedElementsMode
+  ignoreHttpsErrors: boolean
 }
 
 export const DEFAULT_VRT_SETTINGS: VrtSettings = {
@@ -36,7 +37,8 @@ export const DEFAULT_VRT_SETTINGS: VrtSettings = {
   maxPages: 100,
   maxDepth: 4,
   pageTimeoutMs: 60000,
-  fixedElementsMode: 'keep'
+  fixedElementsMode: 'keep',
+  ignoreHttpsErrors: false
 }
 
 export interface CrawledPage {
@@ -108,7 +110,9 @@ export interface AlignedUrlRow {
 export interface CrawlRequest {
   siteA: SiteConfig
   siteB: SiteConfig
-  settings: Pick<VrtSettings, 'maxPages' | 'maxDepth' | 'pageTimeoutMs'>
+  settings: Pick<VrtSettings, 'maxPages' | 'maxDepth' | 'pageTimeoutMs'> & {
+    ignoreHttpsErrors?: boolean
+  }
   excludeDirs?: string[]
 }
 

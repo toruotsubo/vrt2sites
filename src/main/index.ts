@@ -1,20 +1,32 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
-import { existsSync } from 'fs'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeImage,
+  Notification,
+  session,
+  shell,
+  type IpcMainInvokeEvent
+} from 'electron'
+import { existsSync, statSync } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
+import { fileURLToPath } from 'url'
 import {
   resolveLocaleFromPreference,
   setLocale,
   t,
   type LanguagePreference
 } from '../locales'
-import { parsePagesJson, SAMPLE_PAGES_JSON } from '../shared/pagesJson'
+import { MAX_PAGES_JSON_BYTES, parsePagesJson, SAMPLE_PAGES_JSON } from '../shared/pagesJson'
 import type { CrawlRequest, ProgressEvent, VrtRequest } from '../shared/types'
 import { checkAvailableBrowser } from './browser'
 import { crawlTwoSites } from './crawler'
-import { runVrtComparison } from './vrtRunner'
+import { runVrtComparison, validateOutputDirectory } from './vrtRunner'
 
 const APP_USER_MODEL_ID = 'com.vrt2sites.app'
+const PORTABLE_APP_USER_MODEL_ID = 'com.vrt2sites.app.portable'
 
 let mainWindow: BrowserWindow | null = null
 let activeCrawlController: AbortController | null = null
@@ -39,14 +51,138 @@ function sendProgress(event: ProgressEvent): void {
   }
 }
 
-function resolveWindowIcon(): string | undefined {
-  const candidates = app.isPackaged
-    ? [path.join(process.resourcesPath, 'icon.png')]
-    : [
-        path.join(app.getAppPath(), 'build', 'icon.png'),
-        path.join(__dirname, '../../build/icon.png')
-      ]
-  return candidates.find((candidate) => existsSync(candidate))
+function resolveDevRendererUrl(): string | null {
+  if (app.isPackaged) {
+    return null
+  }
+  const raw = process.env.ELECTRON_RENDERER_URL?.trim()
+  if (!raw) {
+    return null
+  }
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null
+    }
+    const host = parsed.hostname.toLowerCase()
+    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '::1' && host !== '[::1]') {
+      return null
+    }
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}
+
+function getExpectedRendererFilePath(): string {
+  return path.join(__dirname, '../renderer/index.html')
+}
+
+function isTrustedIpcSender(event: IpcMainInvokeEvent): boolean {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return false
+  }
+  if (event.sender !== mainWindow.webContents) {
+    return false
+  }
+  const senderFrame = event.senderFrame
+  if (!senderFrame || senderFrame !== mainWindow.webContents.mainFrame) {
+    return false
+  }
+
+  const frameUrl = senderFrame.url
+  const devUrl = resolveDevRendererUrl()
+  if (devUrl) {
+    try {
+      return new URL(frameUrl).origin === new URL(devUrl).origin
+    } catch {
+      return false
+    }
+  }
+
+  if (!frameUrl.startsWith('file://')) {
+    return false
+  }
+  try {
+    const actualFile = fileURLToPath(frameUrl)
+    return normalizeForCompare(actualFile) === normalizeForCompare(getExpectedRendererFilePath())
+  } catch {
+    return false
+  }
+}
+
+function handleTrustedIpc<TArgs extends unknown[], TResult>(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> | TResult
+): void {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!isTrustedIpcSender(event)) {
+      throw new Error('Unauthorized IPC sender')
+    }
+    return handler(event, ...(args as TArgs))
+  })
+}
+
+function resolvePortableExecutablePath(): string | undefined {
+  const portableExe = process.env.PORTABLE_EXECUTABLE_FILE?.trim()
+  if (!portableExe || portableExe.includes('"')) {
+    return undefined
+  }
+  const resolved = path.resolve(portableExe)
+  if (!resolved.toLowerCase().endsWith('.exe')) {
+    return undefined
+  }
+  try {
+    if (statSync(resolved).isFile()) {
+      return resolved
+    }
+  } catch {
+    // Ignore inaccessible path
+  }
+  return undefined
+}
+
+function resolveAppUserModelId(): string {
+  if (!app.isPackaged) {
+    return process.execPath
+  }
+  if (process.env.PORTABLE_EXECUTABLE_FILE) {
+    return PORTABLE_APP_USER_MODEL_ID
+  }
+  return APP_USER_MODEL_ID
+}
+
+function resolveIconPath(preferIco: boolean): string | undefined {
+  const names = preferIco ? ['icon.ico', 'icon.png'] : ['icon.png', 'icon.ico']
+  const baseDirs = app.isPackaged
+    ? [process.resourcesPath]
+    : [path.join(app.getAppPath(), 'build'), path.join(__dirname, '../../build')]
+
+  for (const name of names) {
+    for (const dir of baseDirs) {
+      const candidate = path.join(dir, name)
+      if (existsSync(candidate)) {
+        return candidate
+      }
+    }
+  }
+  return undefined
+}
+
+function loadWindowIcon(): Electron.NativeImage | undefined {
+  const preferred = resolveIconPath(process.platform === 'win32')
+  const fallback = resolveIconPath(false)
+  const candidates = [preferred, fallback].filter(
+    (p, i, arr): p is string => Boolean(p) && arr.indexOf(p) === i
+  )
+
+  for (const iconPath of candidates) {
+    const image = nativeImage.createFromPath(iconPath)
+    if (!image.isEmpty()) {
+      return image
+    }
+  }
+  return undefined
 }
 
 function isMainWindowInactive(): boolean {
@@ -81,7 +217,7 @@ function notifyIfInactive(body: string): void {
     return
   }
 
-  const iconPath = resolveWindowIcon()
+  const iconPath = resolveIconPath(false)
   const notification = new Notification({
     title: t('notification.title'),
     body,
@@ -103,13 +239,13 @@ function notifyIfInactive(body: string): void {
 }
 
 function createWindow(): void {
-  const iconPath = resolveWindowIcon()
+  const windowIcon = loadWindowIcon()
   mainWindow = new BrowserWindow({
     width: 1366,
     height: 768,
     minWidth: 1024,
     minHeight: 700,
-    ...(iconPath ? { icon: iconPath } : {}),
+    ...(windowIcon ? { icon: windowIcon } : {}),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -120,10 +256,31 @@ function createWindow(): void {
     }
   })
 
-  // Block unauthorized popups and external navigations in the app window
+  if (process.platform === 'win32') {
+    if (windowIcon) {
+      mainWindow.setIcon(windowIcon)
+    }
+    if (app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE) {
+      const portableExe = resolvePortableExecutablePath()
+      const icoPath = resolveIconPath(true)
+      const appIconPath = portableExe ?? icoPath ?? process.execPath
+      mainWindow.setAppDetails({
+        appId: PORTABLE_APP_USER_MODEL_ID,
+        appIconPath,
+        appIconIndex: 0,
+        ...(portableExe ? { relaunchCommand: `"${portableExe}"` } : {}),
+        relaunchDisplayName: app.getName()
+      })
+    }
+  }
+
+  // Block unauthorized popups, webviews, and external navigations in the app window
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  mainWindow.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault()
+  })
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-    const devUrl = process.env.ELECTRON_RENDERER_URL
+    const devUrl = resolveDevRendererUrl()
     if (devUrl) {
       try {
         if (new URL(targetUrl).origin === new URL(devUrl).origin) {
@@ -148,19 +305,20 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  if (process.env.ELECTRON_RENDERER_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  const devUrl = resolveDevRendererUrl()
+  if (devUrl) {
+    mainWindow.loadURL(devUrl)
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(getExpectedRendererFilePath())
   }
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('vrt:check-browser', async () => {
+  handleTrustedIpc('vrt:check-browser', async () => {
     return checkAvailableBrowser()
   })
 
-  ipcMain.handle('vrt:set-language', async (_event, preference: LanguagePreference) => {
+  handleTrustedIpc('vrt:set-language', async (_event, preference: LanguagePreference) => {
     const safePreference: LanguagePreference =
       preference === 'ja' || preference === 'en' ? preference : 'auto'
     const resolved = resolveLocaleFromPreference(safePreference, app.getLocale())
@@ -168,7 +326,7 @@ function registerIpcHandlers(): void {
     return resolved
   })
 
-  ipcMain.handle('vrt:select-output-dir', async () => {
+  handleTrustedIpc('vrt:select-output-dir', async () => {
     const result = await dialog.showOpenDialog(mainWindow ?? undefined!, {
       defaultPath: app.getPath('documents'),
       properties: ['openDirectory', 'createDirectory']
@@ -176,11 +334,12 @@ function registerIpcHandlers(): void {
     if (result.canceled || result.filePaths.length === 0) {
       return null
     }
-    authorizedOutputDir = path.resolve(result.filePaths[0])
-    return result.filePaths[0]
+    const safeDir = validateOutputDirectory(result.filePaths[0])
+    authorizedOutputDir = safeDir
+    return safeDir
   })
 
-  ipcMain.handle('vrt:load-pages-json', async () => {
+  handleTrustedIpc('vrt:load-pages-json', async () => {
     const result = await dialog.showOpenDialog(mainWindow ?? undefined!, {
       defaultPath: app.getPath('documents'),
       properties: ['openFile'],
@@ -190,6 +349,14 @@ function registerIpcHandlers(): void {
       return null
     }
     const filePath = result.filePaths[0]
+    const stat = await fs.stat(filePath)
+    if (stat.size > MAX_PAGES_JSON_BYTES) {
+      throw new Error(
+        t('errors.json.fileTooLarge', {
+          maxMb: Math.round(MAX_PAGES_JSON_BYTES / (1024 * 1024))
+        })
+      )
+    }
     const rawText = await fs.readFile(filePath, 'utf-8')
     const pages = parsePagesJson(rawText)
     return {
@@ -199,7 +366,7 @@ function registerIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('vrt:save-sample-pages-json', async () => {
+  handleTrustedIpc('vrt:save-sample-pages-json', async () => {
     const result = await dialog.showSaveDialog(mainWindow ?? undefined!, {
       defaultPath: path.join(app.getPath('documents'), 'pages.json'),
       filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -211,7 +378,7 @@ function registerIpcHandlers(): void {
     return result.filePath
   })
 
-  ipcMain.handle('vrt:crawl', async (_event, request: CrawlRequest) => {
+  handleTrustedIpc('vrt:crawl', async (_event, request: CrawlRequest) => {
     if (activeCrawlController) {
       activeCrawlController.abort()
     }
@@ -235,23 +402,24 @@ function registerIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('vrt:cancel-crawl', async () => {
+  handleTrustedIpc('vrt:cancel-crawl', async () => {
     activeCrawlController?.abort()
   })
 
-  ipcMain.handle('vrt:run', async (_event, request: VrtRequest) => {
+  handleTrustedIpc('vrt:run', async (_event, request: VrtRequest) => {
     if (activeVrtController) {
       activeVrtController.abort()
     }
     const controller = new AbortController()
     activeVrtController = controller
     try {
-      const trimmedOutputDir = request.outputDir.trim()
-      if (trimmedOutputDir) {
-        authorizedOutputDir = path.resolve(trimmedOutputDir)
-      }
-      const response = await runVrtComparison(request, sendProgress, controller.signal)
-      authorizedOutputDir = path.resolve(trimmedOutputDir)
+      const safeOutputDir = validateOutputDirectory(request.outputDir)
+      const response = await runVrtComparison(
+        { ...request, outputDir: safeOutputDir },
+        sendProgress,
+        controller.signal
+      )
+      authorizedOutputDir = safeOutputDir
       authorizedReportPath = path.resolve(response.reportPath)
       if (!response.cancelled && !controller.signal.aborted) {
         notifyIfInactive(t('notification.vrtDone'))
@@ -269,11 +437,11 @@ function registerIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('vrt:cancel-run', async () => {
+  handleTrustedIpc('vrt:cancel-run', async () => {
     activeVrtController?.abort()
   })
 
-  ipcMain.handle('vrt:read-output-image', async (_event, outputDir: string, relativePath: string) => {
+  handleTrustedIpc('vrt:read-output-image', async (_event, outputDir: string, relativePath: string) => {
     if (!authorizedOutputDir) {
       throw new Error('Unauthorized output directory')
     }
@@ -288,12 +456,21 @@ function registerIpcHandlers(): void {
     if (!resolvedTarget.toLowerCase().endsWith('.png')) {
       throw new Error('Only PNG images are supported')
     }
-    const buf = await fs.readFile(resolvedTarget)
+    const [realScreenshotsDir, realTarget] = await Promise.all([
+      fs.realpath(screenshotsDir),
+      fs.realpath(resolvedTarget)
+    ])
+    if (!isPathInsideDir(realTarget, realScreenshotsDir)) {
+      throw new Error('Invalid image path')
+    }
+    const buf = await fs.readFile(realTarget)
     return `data:image/png;base64,${buf.toString('base64')}`
   })
 
-  ipcMain.handle('vrt:open-external-path', async (_event, targetPath: string) => {
-    if (!targetPath) return
+  handleTrustedIpc('vrt:open-external-path', async (_event, targetPath: string) => {
+    if (!targetPath || targetPath.trim().startsWith('\\\\') || targetPath.trim().startsWith('//')) {
+      return
+    }
     const normalizedTarget = normalizeForCompare(targetPath)
     const allowedTargets = [authorizedOutputDir, authorizedReportPath]
       .filter((p): p is string => Boolean(p))
@@ -307,10 +484,14 @@ function registerIpcHandlers(): void {
 }
 
 if (process.platform === 'win32') {
-  app.setAppUserModelId(APP_USER_MODEL_ID)
+  app.setAppUserModelId(resolveAppUserModelId())
 }
 
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false)
+  })
+  session.defaultSession.setPermissionCheckHandler(() => false)
   setLocale(resolveLocaleFromPreference('auto', app.getLocale()))
   registerIpcHandlers()
   createWindow()

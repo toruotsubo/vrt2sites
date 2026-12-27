@@ -49,12 +49,14 @@ export function SiteConfigCard({
             id={`${idPrefix}-basic-auth`}
             checked={value.useBasicAuth}
             disabled={disabled}
-            onCheckedChange={(checked) =>
+            onCheckedChange={(checked) => {
+              const enabled = checked === true
               onChange({
                 ...value,
-                useBasicAuth: checked === true
+                useBasicAuth: enabled,
+                ...(enabled ? {} : { password: '' })
               })
-            }
+            }}
           />
           <Label
             htmlFor={`${idPrefix}-basic-auth`}

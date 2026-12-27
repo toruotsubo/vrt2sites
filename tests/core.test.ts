@@ -14,6 +14,8 @@ import { formatBrowserError, formatHttpStatusError, stripRawErrorNoise } from '.
 import {
   buildJsonAlignedRows,
   getRowId,
+  MAX_ACTIONS_PER_PAGE,
+  MAX_JSON_PAGES,
   parsePagesJson,
   resolveRelativeSiteUrl,
   SAMPLE_PAGES_JSON
@@ -27,15 +29,24 @@ import {
   isWithinBaseDirectory,
   normalizeUrlPath,
   parseExcludedDirectories,
+  parseSiteUrl,
   resolveCrawlableUrl,
   sanitizeDomainForFilename,
-  sanitizePagePathForFilename
+  sanitizePagePathForFilename,
+  sanitizeVrtSettings,
+  stripUrlCredentials
 } from '../src/shared/sanitize'
 import { DEFAULT_VRT_SETTINGS } from '../src/shared/types'
-import { checkAvailableBrowser } from '../src/main/browser'
+import {
+  checkAvailableBrowser,
+  isNavigationInterruptedError,
+  launchSystemBrowser,
+  navigateWithRecovery
+} from '../src/main/browser'
 import { generateVrtConfigFile } from '../src/main/configGenerator'
 import { crawlTwoSites } from '../src/main/crawler'
-import { comparePngBuffers, runVrtComparison } from '../src/main/vrtRunner'
+import { generateHtmlReport } from '../src/main/reportGenerator'
+import { comparePngBuffers, runVrtComparison, validateOutputDirectory } from '../src/main/vrtRunner'
 
 function createSolidPng(width: number, height: number, r: number, g: number, b: number): Buffer {
   const png = new PNG({ width, height })
@@ -204,6 +215,20 @@ function runUnitTests(): void {
       'SSL/TLS接続に失敗しました'
     )
   )
+  assert.ok(
+    formatBrowserError(
+      new Error(
+        'page.goto: Navigation to "https://example.com/a" is interrupted by another navigation to "https://example.com/b"'
+      )
+    ).includes('別の画面遷移')
+  )
+  assert.equal(
+    isNavigationInterruptedError(
+      new Error('page.goto: Navigation to "https://a/" is interrupted by another navigation to "https://b/"')
+    ),
+    true
+  )
+  assert.equal(isNavigationInterruptedError(new Error('net::ERR_CONNECTION_REFUSED')), false)
   assert.ok(
     formatHttpStatusError('比較元サイト', 'https://example.com/', 403).includes('HTTP 403')
   )
@@ -378,6 +403,78 @@ function runUnitTests(): void {
   assert.equal(applied.rows.find((r) => r.path === '/blog-archive')?.checked, true)
   assert.equal(applied.rows.find((r) => r.path === '/blog/custom')?.checked, false)
   assert.equal(applied.rows.find((r) => r.path === '/about')?.checked, true)
+
+  // 10. Security hardening checks
+  // 10a. Embedded URL credentials rejection & stripping
+  assert.throws(() => parseSiteUrl('https://alice:secret123@example.com/'), /credentials/i)
+  assert.equal(
+    stripUrlCredentials('https://alice:secret123@staging.example.com/path?x=1'),
+    'https://staging.example.com/path?x=1'
+  )
+
+  // 10b. Runtime settings sanitization & safe TLS default
+  assert.equal(DEFAULT_VRT_SETTINGS.ignoreHttpsErrors, false)
+  const tamperedSettings = sanitizeVrtSettings({
+    pcWidth: '1280; process.exit(1)' as unknown as number,
+    colorThreshold: Number.NaN,
+    maxPages: 999999,
+    fixedElementsMode: 'evil' as unknown as 'keep',
+    ignoreHttpsErrors: undefined
+  })
+  assert.equal(tamperedSettings.pcWidth, DEFAULT_VRT_SETTINGS.pcWidth)
+  assert.equal(tamperedSettings.colorThreshold, DEFAULT_VRT_SETTINGS.colorThreshold)
+  assert.equal(tamperedSettings.maxPages, 2000)
+  assert.equal(tamperedSettings.fixedElementsMode, 'keep')
+  assert.equal(tamperedSettings.ignoreHttpsErrors, false)
+
+  // 10c. Filename sanitization (Windows reserved names, dot segments, URL chars, length cap)
+  assert.equal(sanitizePagePathForFilename('CON'), '_CON')
+  assert.equal(sanitizePagePathForFilename('nul.html'), '_nul.html')
+  assert.equal(sanitizePagePathForFilename('..'), 'index')
+  assert.equal(sanitizePagePathForFilename('/a#b%20c'), 'a_b_20c')
+  const longName = sanitizePagePathForFilename(`/${'a'.repeat(250)}`)
+  assert.ok(longName.length <= 120, `Expected sanitized filename <= 120 chars, got ${longName.length}`)
+
+  // 10d. Output directory validation (UNC, root, OS system folders rejected)
+  assert.throws(() => validateOutputDirectory('\\\\evil-server\\share\\out'))
+  assert.throws(() => validateOutputDirectory('//evil-server/share/out'))
+  if (process.platform === 'win32') {
+    assert.throws(() => validateOutputDirectory('C:\\'))
+    assert.throws(() => validateOutputDirectory('C:\\Windows\\Temp'))
+  }
+  assert.ok(validateOutputDirectory(path.join(os.tmpdir(), 'vrt2sites-valid-out')).includes('vrt2sites-valid-out'))
+
+  // 10e. pages.json virtual root boundary & size/count limits
+  assert.throws(
+    () => resolveRelativeSiteUrl('http://dev.local/siteA/', '/../siteB/secret'),
+    /ベースディレクトリ外/
+  )
+  assert.throws(
+    () =>
+      parsePagesJson(
+        JSON.stringify({
+          pages: Array.from({ length: MAX_JSON_PAGES + 1 }, (_, i) => ({ path: `/p${i}` }))
+        })
+      ),
+    /上限/
+  )
+  assert.throws(
+    () =>
+      parsePagesJson(
+        JSON.stringify({
+          pages: [
+            {
+              path: '/',
+              actions: Array.from({ length: MAX_ACTIONS_PER_PAGE + 1 }, () => ({
+                type: 'wait',
+                ms: 10
+              }))
+            }
+          ]
+        })
+      ),
+    /上限/
+  )
 
   console.log('[PASS] Unit tests succeeded')
 }
@@ -1101,14 +1198,273 @@ async function runExcludeDirectoriesTest(): Promise<void> {
   }
 }
 
+async function runNavigationInterruptionRecoveryTest(): Promise<void> {
+  const createRedirectHeavyServer = (
+    label: string
+  ): Promise<{ server: http.Server; port: number }> =>
+    new Promise((resolve) => {
+      const server = http.createServer((req, res) => {
+        const reqPath = (req.url ?? '/').split('?')[0]
+
+        if (reqPath === '/') {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(`<!doctype html><html><head><title>Home ${label}</title></head><body>
+            <a href="/delayed-redirect">Delayed Redirect</a>
+            <a href="/slow-page">Slow Page</a>
+            <a href="/js-redirect">JS Redirect</a>
+            <a href="/meta-refresh">Meta Refresh</a>
+            <a href="/waf-cookie">WAF Cookie</a>
+          </body></html>`)
+          return
+        }
+
+        if (reqPath === '/delayed-redirect') {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(
+            `<!doctype html><html><head><title>Redirecting</title></head><body><script>setTimeout(() => { window.location.href = "/delayed-dest"; }, 40);</script></body></html>`
+          )
+          return
+        }
+
+        if (reqPath === '/delayed-dest') {
+          setTimeout(() => {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+            res.end(`<!doctype html><html><head><title>Delayed Dest ${label}</title></head><body>Dest</body></html>`)
+          }, 40)
+          return
+        }
+
+        if (reqPath === '/slow-page') {
+          setTimeout(() => {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+            res.end(`<!doctype html><html><head><title>Slow Page ${label}</title></head><body>Slow</body></html>`)
+          }, 250)
+          return
+        }
+
+        if (reqPath === '/js-redirect') {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.write(
+            '<!doctype html><html><head><script>window.location.replace("/js-dest");</script></head><body>'
+          )
+          setTimeout(() => {
+            res.end('redirecting...</body></html>')
+          }, 150)
+          return
+        }
+
+        if (reqPath === '/js-dest') {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(`<!doctype html><html><head><title>JS Dest ${label}</title></head><body>JS Dest</body></html>`)
+          return
+        }
+
+        if (reqPath === '/meta-refresh') {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(
+            '<!doctype html><html><head><meta http-equiv="refresh" content="0;url=/meta-dest"><title>Refreshing</title></head><body>Meta</body></html>'
+          )
+          return
+        }
+
+        if (reqPath === '/meta-dest') {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(`<!doctype html><html><head><title>Meta Dest ${label}</title></head><body>Meta Dest</body></html>`)
+          return
+        }
+
+        if (reqPath === '/waf-cookie') {
+          const cookie = req.headers.cookie ?? ''
+          if (!cookie.includes('waf_ok=1')) {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+            res.end(
+              '<!doctype html><html><head><title>Checking...</title><script>document.cookie="waf_ok=1; path=/"; location.reload();</script></head><body>Checking</body></html>'
+            )
+            return
+          }
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(`<!doctype html><html><head><title>WAF Passed ${label}</title></head><body>Passed</body></html>`)
+          return
+        }
+
+        res.writeHead(404, { 'Content-Type': 'text/plain' })
+        res.end('Not Found')
+      })
+
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address()
+        const port = typeof addr === 'object' && addr ? addr.port : 0
+        resolve({ server, port })
+      })
+    })
+
+  const srvA = await createRedirectHeavyServer('A')
+  const srvB = await createRedirectHeavyServer('B')
+
+  try {
+    const crawlRes = await crawlTwoSites(
+      {
+        siteA: {
+          url: `http://127.0.0.1:${srvA.port}/`,
+          useBasicAuth: false,
+          username: '',
+          password: ''
+        },
+        siteB: {
+          url: `http://127.0.0.1:${srvB.port}/`,
+          useBasicAuth: false,
+          username: '',
+          password: ''
+        },
+        settings: { maxPages: 20, maxDepth: 2, pageTimeoutMs: 15000 }
+      },
+      () => undefined,
+      new AbortController().signal
+    )
+
+    assert.deepEqual(
+      crawlRes.warnings,
+      [],
+      `Expected no crawl warnings on redirect-heavy server, got: ${crawlRes.warnings.join(' | ')}`
+    )
+    assert.deepEqual(
+      crawlRes.rows.map((r) => r.path),
+      ['/', '/delayed-dest', '/js-dest', '/meta-dest', '/slow-page', '/waf-cookie']
+    )
+    assert.equal(crawlRes.rows.find((r) => r.path === '/waf-cookie')?.siteA?.title, 'WAF Passed A')
+    assert.equal(crawlRes.rows.find((r) => r.path === '/meta-dest')?.siteA?.title, 'Meta Dest A')
+    assert.equal(crawlRes.rows.find((r) => r.path === '/js-dest')?.siteA?.title, 'JS Dest A')
+    assert.equal(crawlRes.rows.find((r) => r.path === '/slow-page')?.siteA?.title, 'Slow Page A')
+
+    // Directly verify navigateWithRecovery survives an overlapping in-flight navigation interruption
+    const browser = await launchSystemBrowser()
+    try {
+      const context = await browser.newContext()
+      const page = await context.newPage()
+      await page.goto(`http://127.0.0.1:${srvA.port}/js-dest`, { waitUntil: 'domcontentloaded' })
+      await page.evaluate(() => {
+        window.location.href = '/delayed-dest'
+      })
+      await new Promise((r) => setTimeout(r, 45))
+      const recovered = await navigateWithRecovery(page, `http://127.0.0.1:${srvA.port}/slow-page`, {
+        waitUntil: 'domcontentloaded',
+        timeoutMs: 10000,
+        settleNetworkIdleMs: 1000
+      })
+      assert.equal(recovered?.status(), 200)
+      assert.ok(
+        page.url().endsWith('/delayed-dest') || page.url().endsWith('/slow-page'),
+        `Unexpected recovered URL: ${page.url()}`
+      )
+      await context.close()
+    } finally {
+      await browser.close()
+    }
+
+    console.log('[PASS] Navigation interruption & client-side redirect recovery test succeeded')
+  } finally {
+    srvA.server.close()
+    srvB.server.close()
+  }
+}
+
+async function runGeneratorSecurityTest(): Promise<void> {
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vrt2sites-sec-'))
+  try {
+    const configPath = await generateVrtConfigFile({
+      outputDir,
+      siteA: {
+        url: 'https://user:leaked-pass@a.example.com/',
+        useBasicAuth: true,
+        username: 'user',
+        password: 'super-secret-password'
+      },
+      siteB: {
+        url: 'https://b.example.com/',
+        useBasicAuth: false,
+        username: '',
+        password: ''
+      },
+      rows: [],
+      settings: {
+        ...DEFAULT_VRT_SETTINGS,
+        pcWidth: '1280 }; console.log("injected"); const x = {' as unknown as number
+      },
+      generatedAt: '2026-12-27\nconsole.log("comment-injected")'
+    })
+    const cfg = await fs.readFile(configPath, 'utf-8')
+    assert.equal(cfg.includes('leaked-pass'), false, 'Embedded URL password must be stripped in vrt.config.ts')
+    assert.equal(cfg.includes('super-secret-password'), false, 'Basic Auth password must not appear in vrt.config.ts')
+    assert.equal(cfg.includes('console.log("injected")'), false, 'Non-numeric setting must not be injected')
+    assert.equal(cfg.includes('\nconsole.log("comment-injected")'), false, 'Newline in generatedAt must not break comment')
+
+    const reportPath = await generateHtmlReport({
+      outputDir,
+      siteA: {
+        url: 'https://user:leaked-pass@a.example.com/',
+        useBasicAuth: false,
+        username: '',
+        password: ''
+      },
+      siteB: {
+        url: 'https://b.example.com/',
+        useBasicAuth: false,
+        username: '',
+        password: ''
+      },
+      rows: [
+        {
+          path: '/x',
+          siteA: { path: '/x', fullUrl: 'https://a.example.com/x', title: '<script>alert(1)</script>', status: 200 },
+          siteB: { path: '/x', fullUrl: 'https://b.example.com/x', title: 'Safe', status: 200 },
+          existsInBoth: true,
+          checked: true,
+          pc: {
+            status: 'ng',
+            diffPixels: 10,
+            totalPixels: 100,
+            diffPercent: 10,
+            diffImageRelPath: '../outside.png',
+            siteAScreenshotRelPath: 'screenshots/ok_pc_a.png',
+            siteBScreenshotRelPath: 'screenshots/ok_pc_b.png'
+          },
+          sp: { status: 'ok', diffPercent: 0 }
+        }
+      ],
+      summary: {
+        totalChecked: 1,
+        pcOk: 0,
+        pcWarn: 0,
+        pcNg: 1,
+        pcError: 0,
+        spOk: 1,
+        spWarn: 0,
+        spNg: 0,
+        spError: 0,
+        executedAt: '2026-12-27'
+      }
+    })
+    const report = await fs.readFile(reportPath, 'utf-8')
+    assert.equal(report.includes('leaked-pass'), false, 'Embedded URL password must be stripped in report.html')
+    assert.equal(report.includes('<script>alert(1)</script>'), false, 'Title must be HTML-escaped')
+    assert.equal(report.includes('../outside.png'), false, 'Traversal screenshot path must be rejected')
+    assert.ok(report.includes('Content-Security-Policy'), 'report.html must include offline CSP header')
+    console.log('[PASS] Generator security hardening test succeeded')
+  } finally {
+    await fs.rm(outputDir, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
 async function main(): Promise<void> {
   runUnitTests()
+  await runGeneratorSecurityTest()
   await runEndToEndTest()
   await runSubdirectoryVirtualRootTest()
   await runScrollRevealAndFixedModeTest()
   await runUltraTallSpPageTest()
   await runJsonPagesAndActionsTest()
   await runExcludeDirectoriesTest()
+  await runNavigationInterruptionRecoveryTest()
 }
 
 main().catch((err) => {

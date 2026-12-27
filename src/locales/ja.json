@@ -42,7 +42,8 @@
     "fixedElementsMode": "position: fixed / sticky の扱い",
     "fixedModeKeep": "そのまま（標準）",
     "fixedModeUnfix": "固定解除（スクロール追従を解除）",
-    "fixedModeHide": "非表示にする"
+    "fixedModeHide": "非表示にする",
+    "ignoreHttpsErrors": "SSL証明書エラーを無視する（自己署名証明書を許可）"
   },
   "site": {
     "siteATitle": "比較元サイト",
@@ -117,6 +118,7 @@
     "invalidUrlA": "比較元サイトのURLを正しく入力してください（http:// または https://）。",
     "invalidUrlB": "比較先サイトのURLを正しく入力してください（http:// または https://）。",
     "missingOutputDir": "VRT結果出力先を指定してください。",
+    "invalidOutputDir": "出力先ディレクトリにネットワークパス（UNC）やシステム・ルートフォルダは指定できません。ローカルの専用フォルダを指定してください。",
     "noCheckedUrls": "VRT対象のURLを1件以上チェックしてください。",
     "authFailed": "{siteLabel} ({url}) でBasic認証に失敗しました（HTTP 401）。Basic認証のチェック・ユーザー名・パスワードを確認してください。",
     "forbidden": "{siteLabel} ({url}) へのアクセスが拒否されました（HTTP 403）。IP制限やアクセス権限、WAFの設定を確認してください。",
@@ -141,6 +143,7 @@
       "networkUnreachable": "ネットワークに接続できません。インターネットまたは社内ネットワークの接続状態を確認してください。",
       "proxyFailed": "プロキシサーバーへの接続に失敗しました。プロキシ設定を確認してください。",
       "tooManyRedirects": "リダイレクト回数が多すぎます。サイト側のリダイレクト設定（ループ）を確認してください。",
+      "navigationInterrupted": "ページの読み込み中に別の画面遷移（リダイレクト等）が割り込んだため中断されました。",
       "aborted": "ページの読み込みが中断されました。",
       "unsafePort": "ブラウザで安全上ブロックされているポート番号です。別のポートを使用してください。",
       "invalidUrl": "URLの形式が正しくありません。",
@@ -169,7 +172,11 @@
       "timeoutInvalid": "{prefix}.timeoutMs は {min}〜{max} の数値で指定してください。",
       "scrollYInvalid": "{prefix}.y は 0 以上の数値で指定してください。",
       "scrollTargetRequired": "{prefix} には selector または y のいずれかを指定してください。",
-      "actionTypeUnsupported": "{prefix}.type \"{type}\" は未対応です（対応: click, hover, fill, selectOption, press, wait, waitForSelector, scrollTo）。"
+      "actionTypeUnsupported": "{prefix}.type \"{type}\" は未対応です（対応: click, hover, fill, selectOption, press, wait, waitForSelector, scrollTo）。",
+      "fileTooLarge": "JSONファイルサイズが上限（{maxMb}MB）を超えています。",
+      "tooManyPages": "pages 配列の件数が上限（{max}件）を超えています。",
+      "tooManyActions": "pages[{index}].actions の件数が上限（{max}件）を超えています。",
+      "pathOutsideBaseDir": "ページパス \"{path}\" は対象サイトのベースディレクトリ外を参照しているため使用できません。"
     }
   },
   "config": {

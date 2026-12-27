@@ -1,5 +1,5 @@
 import fs from 'fs'
-import { chromium, type Browser, type BrowserContext } from 'playwright-core'
+import { chromium, type Browser, type BrowserContext, type Page, type Request, type Response } from 'playwright-core'
 import { t } from '../locales'
 import { parseSiteUrl } from '../shared/sanitize'
 import type { BrowserCheckResult, DeviceType, SiteConfig } from '../shared/types'
@@ -96,15 +96,21 @@ export async function launchSystemBrowser(): Promise<Browser> {
   throw new Error(`${t('browser.notFound')} (${errors.join(' / ')})`)
 }
 
+export interface SiteContextOptions {
+  ignoreHTTPSErrors?: boolean
+}
+
 /**
  * Creates a Playwright BrowserContext configured for a site (Basic Auth + optional device emulation).
  */
 export async function createSiteContext(
   browser: Browser,
   site: SiteConfig,
-  device?: { type: DeviceType; width: number; height: number }
+  device?: { type: DeviceType; width: number; height: number },
+  options?: SiteContextOptions
 ): Promise<BrowserContext> {
   const siteOrigin = parseSiteUrl(site.url).origin
+  const ignoreHTTPSErrors = Boolean(options?.ignoreHTTPSErrors)
   const httpCredentials = site.useBasicAuth
     ? {
         username: site.username,
@@ -116,14 +122,14 @@ export async function createSiteContext(
   if (!device) {
     return browser.newContext({
       httpCredentials,
-      ignoreHTTPSErrors: true
+      ignoreHTTPSErrors
     })
   }
 
   if (device.type === 'sp') {
     return browser.newContext({
       httpCredentials,
-      ignoreHTTPSErrors: true,
+      ignoreHTTPSErrors,
       viewport: { width: device.width, height: device.height },
       isMobile: true,
       hasTouch: true,
@@ -134,7 +140,195 @@ export async function createSiteContext(
 
   return browser.newContext({
     httpCredentials,
-    ignoreHTTPSErrors: true,
+    ignoreHTTPSErrors,
     viewport: { width: device.width, height: device.height }
   })
+}
+
+export interface SafeNavigateOptions {
+  waitUntil: 'domcontentloaded' | 'load'
+  timeoutMs: number
+  settleNetworkIdleMs?: number
+  maxRetries?: number
+  maxClientRedirects?: number
+  signal?: AbortSignal
+}
+
+/**
+ * Checks whether an error was caused by a competing navigation (e.g. client-side JS redirect,
+ * meta-refresh, or WAF cookie reload) interrupting an in-flight Playwright navigation.
+ */
+export function isNavigationInterruptedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  return (
+    /is interrupted by another navigation/i.test(msg) ||
+    /Execution context was destroyed, most likely because of a navigation/i.test(msg)
+  )
+}
+
+function isBrowserInternalUrl(rawUrl: string): boolean {
+  return /^(about:|chrome-error:|chrome:|edge:)/i.test(rawUrl.trim())
+}
+
+function extractInterruptedTargetUrl(err: unknown): string | null {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  const match = msg.match(/is interrupted by another navigation to "([^"]+)"/i)
+  return match?.[1] ?? null
+}
+
+/**
+ * Navigates to a URL while gracefully recovering from competing client-side navigations
+ * (such as JS location redirects, meta-refresh, or WAF/session reload loops) and tracking
+ * the final main-frame HTTP response.
+ */
+export async function navigateWithRecovery(
+  page: Page,
+  url: string,
+  options: SafeNavigateOptions
+): Promise<Response | null> {
+  const {
+    waitUntil,
+    timeoutMs,
+    settleNetworkIdleMs = 0,
+    maxRetries = 2,
+    maxClientRedirects = 5,
+    signal
+  } = options
+
+  const deadline = Date.now() + Math.max(timeoutMs, 1000)
+  const getRemainingMs = (): number => deadline - Date.now()
+
+  let mainFrameNavRequestCount = 0
+  let lastMainFrameResponse: Response | null = null
+
+  const onRequest = (req: Request): void => {
+    if (req.frame() === page.mainFrame() && req.isNavigationRequest()) {
+      mainFrameNavRequestCount += 1
+    }
+  }
+  const onResponse = (res: Response): void => {
+    if (res.frame() === page.mainFrame() && res.request().isNavigationRequest()) {
+      lastMainFrameResponse = res
+    }
+  }
+
+  page.on('request', onRequest)
+  page.on('response', onResponse)
+
+  try {
+    let gotoResponse: Response | null = null
+    let navigated = false
+
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      if (signal?.aborted) {
+        return lastMainFrameResponse
+      }
+
+      const remaining = getRemainingMs()
+      if (remaining <= 0) {
+        throw new Error(`Timeout ${timeoutMs}ms exceeded.`)
+      }
+
+      try {
+        gotoResponse = await page.goto(url, {
+          waitUntil,
+          timeout: remaining
+        })
+        navigated = true
+        break
+      } catch (err) {
+        if (signal?.aborted || !isNavigationInterruptedError(err)) {
+          throw err
+        }
+
+        const interruptedTarget = extractInterruptedTargetUrl(err)
+        if (interruptedTarget && isBrowserInternalUrl(interruptedTarget)) {
+          if (attempt < maxRetries && getRemainingMs() > 500) {
+            await page.waitForTimeout(200).catch(() => undefined)
+            continue
+          }
+          throw err
+        }
+
+        const waitRemaining = getRemainingMs()
+        if (waitRemaining <= 0) {
+          throw err
+        }
+
+        if (isBrowserInternalUrl(page.url())) {
+          await page
+            .waitForURL((u) => !isBrowserInternalUrl(u.href), {
+              timeout: Math.min(3000, waitRemaining)
+            })
+            .catch(() => undefined)
+        }
+
+        if (isBrowserInternalUrl(page.url())) {
+          if (attempt < maxRetries && getRemainingMs() > 500) {
+            await page.waitForTimeout(200).catch(() => undefined)
+            continue
+          }
+          throw err
+        }
+
+        for (let hop = 0; hop < maxClientRedirects; hop += 1) {
+          const loadRemaining = getRemainingMs()
+          if (loadRemaining <= 0 || signal?.aborted) {
+            break
+          }
+          try {
+            await page.waitForLoadState(waitUntil, { timeout: loadRemaining })
+            break
+          } catch (waitErr) {
+            if (!isNavigationInterruptedError(waitErr)) {
+              throw waitErr
+            }
+          }
+        }
+
+        navigated = true
+        break
+      }
+    }
+
+    if (!navigated) {
+      throw new Error(`Navigation to "${url}" failed after retries`)
+    }
+
+    if (settleNetworkIdleMs > 0) {
+      for (let redirectHop = 0; redirectHop < maxClientRedirects; redirectHop += 1) {
+        if (signal?.aborted) {
+          break
+        }
+        const remaining = getRemainingMs()
+        if (remaining <= 0) {
+          break
+        }
+
+        const navCountBeforeSettle = mainFrameNavRequestCount
+        await page
+          .waitForLoadState('networkidle', {
+            timeout: Math.min(settleNetworkIdleMs, remaining)
+          })
+          .catch(() => undefined)
+
+        if (mainFrameNavRequestCount === navCountBeforeSettle) {
+          break
+        }
+
+        const afterRedirectRemaining = getRemainingMs()
+        if (afterRedirectRemaining <= 0) {
+          break
+        }
+        await page
+          .waitForLoadState(waitUntil, { timeout: afterRedirectRemaining })
+          .catch(() => undefined)
+      }
+    }
+
+    return lastMainFrameResponse ?? gotoResponse
+  } finally {
+    page.off('request', onRequest)
+    page.off('response', onResponse)
+  }
 }

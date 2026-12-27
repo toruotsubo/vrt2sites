@@ -1,4 +1,10 @@
-import type { AlignedUrlRow, CrawledPage } from './types'
+import {
+  DEFAULT_VRT_SETTINGS,
+  type AlignedUrlRow,
+  type CrawledPage,
+  type FixedElementsMode,
+  type VrtSettings
+} from './types'
 
 const EXCLUDED_PROTOCOLS = new Set(['mailto:', 'tel:', 'javascript:', 'data:', 'blob:', 'ftp:'])
 
@@ -68,7 +74,7 @@ const NON_HTML_EXTENSIONS = new Set([
 ])
 
 /**
- * Validates and normalizes an input site URL (strips hash fragment).
+ * Validates and normalizes an input site URL (strips hash fragment and rejects embedded credentials).
  */
 export function parseSiteUrl(rawUrl: string): URL {
   const trimmed = rawUrl.trim()
@@ -76,8 +82,83 @@ export function parseSiteUrl(rawUrl: string): URL {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`Unsupported protocol: ${parsed.protocol}`)
   }
+  if (parsed.username || parsed.password) {
+    throw new Error('Embedded URL credentials are not allowed; use Basic Authentication fields instead.')
+  }
   parsed.hash = ''
   return parsed
+}
+
+/**
+ * Removes any embedded username/password from a URL string for safe display or file output.
+ */
+export function stripUrlCredentials(rawUrl: string): string {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) {
+    return ''
+  }
+  try {
+    const parsed = new URL(trimmed)
+    parsed.username = ''
+    parsed.password = ''
+    return parsed.toString()
+  } catch {
+    return trimmed.replace(/^(https?:\/\/)[^/@\s]+@/i, '$1')
+  }
+}
+
+function clampFiniteNumber(value: unknown, fallback: number, min: number, max: number, integer = false): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback
+  }
+  const clamped = Math.min(max, Math.max(min, value))
+  return integer ? Math.round(clamped) : clamped
+}
+
+const VALID_FIXED_MODES = new Set<FixedElementsMode>(['keep', 'unfix', 'hide'])
+
+/**
+ * Validates and clamps VRT settings at runtime (defends main process & generated vrt.config.ts
+ * against out-of-range or non-numeric IPC payloads).
+ */
+export function sanitizeVrtSettings(raw: Partial<VrtSettings> | undefined | null): VrtSettings {
+  const src = raw ?? {}
+  const language =
+    src.language === 'ja' || src.language === 'en' || src.language === 'auto'
+      ? src.language
+      : DEFAULT_VRT_SETTINGS.language
+  const fixedElementsMode =
+    typeof src.fixedElementsMode === 'string' && VALID_FIXED_MODES.has(src.fixedElementsMode)
+      ? src.fixedElementsMode
+      : DEFAULT_VRT_SETTINGS.fixedElementsMode
+
+  return {
+    language,
+    pcWidth: clampFiniteNumber(src.pcWidth, DEFAULT_VRT_SETTINGS.pcWidth, 320, 3840, true),
+    pcHeight: clampFiniteNumber(src.pcHeight, DEFAULT_VRT_SETTINGS.pcHeight, 320, 3840, true),
+    spWidth: clampFiniteNumber(src.spWidth, DEFAULT_VRT_SETTINGS.spWidth, 240, 1200, true),
+    spHeight: clampFiniteNumber(src.spHeight, DEFAULT_VRT_SETTINGS.spHeight, 320, 2400, true),
+    colorThreshold: clampFiniteNumber(src.colorThreshold, DEFAULT_VRT_SETTINGS.colorThreshold, 0, 1),
+    warnDiffPercent: clampFiniteNumber(src.warnDiffPercent, DEFAULT_VRT_SETTINGS.warnDiffPercent, 0, 100),
+    ngDiffPercent: clampFiniteNumber(src.ngDiffPercent, DEFAULT_VRT_SETTINGS.ngDiffPercent, 0, 100),
+    maxPages: clampFiniteNumber(src.maxPages, DEFAULT_VRT_SETTINGS.maxPages, 1, 2000, true),
+    maxDepth: clampFiniteNumber(src.maxDepth, DEFAULT_VRT_SETTINGS.maxDepth, 0, 10, true),
+    pageTimeoutMs: clampFiniteNumber(src.pageTimeoutMs, DEFAULT_VRT_SETTINGS.pageTimeoutMs, 3000, 120000, true),
+    fixedElementsMode,
+    ignoreHttpsErrors: Boolean(src.ignoreHttpsErrors)
+  }
+}
+
+export function sanitizeCrawlSettings(
+  raw: Partial<Pick<VrtSettings, 'maxPages' | 'maxDepth' | 'pageTimeoutMs' | 'ignoreHttpsErrors'>> | undefined | null
+): Pick<VrtSettings, 'maxPages' | 'maxDepth' | 'pageTimeoutMs' | 'ignoreHttpsErrors'> {
+  const sanitized = sanitizeVrtSettings(raw)
+  return {
+    maxPages: sanitized.maxPages,
+    maxDepth: sanitized.maxDepth,
+    pageTimeoutMs: sanitized.pageTimeoutMs,
+    ignoreHttpsErrors: sanitized.ignoreHttpsErrors
+  }
 }
 
 /**
@@ -292,18 +373,43 @@ export function resolveCrawlableUrl(
   return resolved
 }
 
+const WINDOWS_RESERVED_FILENAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i
+const MAX_SANITIZED_FILENAME_LENGTH = 120
+
+function shortDeterministicHash(input: string): string {
+  let hash = 2166136261
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
 /**
  * Sanitizes a page path for screenshot filenames according to AGENTS.md:
  * - Root "/" becomes "index"
  * - Leading and trailing "/" are stripped
- * - "/" and Windows forbidden filename characters (\ / : * ? " < > |) are replaced with "_"
+ * - "/" and Windows forbidden filename characters (\ / : * ? " < > |), control chars, and "#"/"%" are replaced with "_"
+ * - Avoids Windows reserved device names, trailing dots/spaces, dot-only segments, and overly long names
  */
 export function sanitizePagePathForFilename(pagePath: string): string {
   const trimmed = pagePath.trim().replace(/^\/+|\/+$/g, '')
   if (!trimmed) {
     return 'index'
   }
-  const sanitized = trimmed.replace(/[\\/:*?"<>|]/g, '_')
+  let sanitized = trimmed
+    .replace(/[\x00-\x1f\x7f\\/:*?"<>|#%]/g, '_')
+    .replace(/[. ]+$/g, '')
+  if (!sanitized || /^\.+$/.test(sanitized)) {
+    return 'index'
+  }
+  if (WINDOWS_RESERVED_FILENAME_RE.test(sanitized)) {
+    sanitized = `_${sanitized}`
+  }
+  if (sanitized.length > MAX_SANITIZED_FILENAME_LENGTH) {
+    const suffix = `_${shortDeterministicHash(pagePath)}`
+    sanitized = `${sanitized.slice(0, MAX_SANITIZED_FILENAME_LENGTH - suffix.length)}${suffix}`
+  }
   return sanitized || 'index'
 }
 

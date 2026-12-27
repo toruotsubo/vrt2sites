@@ -42,7 +42,8 @@
     "fixedElementsMode": "position: fixed / sticky handling",
     "fixedModeKeep": "Keep (default)",
     "fixedModeUnfix": "Unfix (disable sticky scrolling)",
-    "fixedModeHide": "Hide"
+    "fixedModeHide": "Hide",
+    "ignoreHttpsErrors": "Ignore SSL certificate errors (allow self-signed)"
   },
   "site": {
     "siteATitle": "Source Site (A)",
@@ -117,6 +118,7 @@
     "invalidUrlA": "Please enter a valid Source Site URL (http:// or https://).",
     "invalidUrlB": "Please enter a valid Target Site URL (http:// or https://).",
     "missingOutputDir": "Please specify a VRT output directory.",
+    "invalidOutputDir": "Output directory cannot be a network (UNC) path, drive root, or system folder. Please choose a dedicated local folder.",
     "noCheckedUrls": "Please select at least one URL to test.",
     "authFailed": "Basic authentication failed on {siteLabel} ({url}) (HTTP 401). Please check your Basic Auth checkbox, username, and password.",
     "forbidden": "Access was denied on {siteLabel} ({url}) (HTTP 403). Please check IP restrictions, permissions, or WAF settings.",
@@ -141,6 +143,7 @@
       "networkUnreachable": "Unable to reach the network. Please check your internet or corporate network connection.",
       "proxyFailed": "Failed to connect to the proxy server. Please check your proxy settings.",
       "tooManyRedirects": "Too many redirects. Please check for redirect loops on the site.",
+      "navigationInterrupted": "Page navigation was interrupted by another navigation or redirect.",
       "aborted": "Page loading was aborted.",
       "unsafePort": "This port is blocked by the browser for security reasons. Please use a different port.",
       "invalidUrl": "The URL format is invalid.",
@@ -169,7 +172,11 @@
       "timeoutInvalid": "{prefix}.timeoutMs must be a number between {min} and {max}.",
       "scrollYInvalid": "{prefix}.y must be a number greater than or equal to 0.",
       "scrollTargetRequired": "{prefix} requires either selector or y.",
-      "actionTypeUnsupported": "{prefix}.type \"{type}\" is not supported (supported: click, hover, fill, selectOption, press, wait, waitForSelector, scrollTo)."
+      "actionTypeUnsupported": "{prefix}.type \"{type}\" is not supported (supported: click, hover, fill, selectOption, press, wait, waitForSelector, scrollTo).",
+      "fileTooLarge": "JSON file size exceeds the limit ({maxMb} MB).",
+      "tooManyPages": "The pages array exceeds the maximum limit of {max} entries.",
+      "tooManyActions": "pages[{index}].actions exceeds the maximum limit of {max} actions.",
+      "pathOutsideBaseDir": "Page path \"{path}\" escapes the target site's base directory and cannot be used."
     }
   },
   "config": {

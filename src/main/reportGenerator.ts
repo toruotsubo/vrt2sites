@@ -2,6 +2,7 @@ import fs from 'fs/promises'
 import path from 'path'
 import { getLocale, getMessages, t } from '../locales'
 import { getRowDisplayPath } from '../shared/pagesJson'
+import { stripUrlCredentials } from '../shared/sanitize'
 import type { AlignedUrlRow, DeviceComparisonResult, SiteConfig, VrtSummary } from '../shared/types'
 
 interface HtmlReportInput {
@@ -21,6 +22,21 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;')
 }
 
+function formatRelativeScreenshotSrc(relPath?: string): string {
+  if (!relPath) {
+    return ''
+  }
+  const normalized = relPath.replace(/\\/g, '/').replace(/^\.\//, '')
+  if (
+    !normalized.startsWith('screenshots/') ||
+    normalized.includes('..') ||
+    !normalized.toLowerCase().endsWith('.png')
+  ) {
+    return ''
+  }
+  return `./${encodeURI(normalized)}`
+}
+
 function renderStatusCell(
   result: DeviceComparisonResult,
   pagePath: string,
@@ -34,9 +50,9 @@ function renderStatusCell(
 
   if (result.status === 'warn' || result.status === 'ng') {
     const pct = result.diffPercent !== undefined ? ` (${result.diffPercent}%)` : ''
-    const diffSrc = result.diffImageRelPath ? `./${result.diffImageRelPath}` : ''
-    const siteASrc = result.siteAScreenshotRelPath ? `./${result.siteAScreenshotRelPath}` : ''
-    const siteBSrc = result.siteBScreenshotRelPath ? `./${result.siteBScreenshotRelPath}` : ''
+    const diffSrc = formatRelativeScreenshotSrc(result.diffImageRelPath)
+    const siteASrc = formatRelativeScreenshotSrc(result.siteAScreenshotRelPath)
+    const siteBSrc = formatRelativeScreenshotSrc(result.siteBScreenshotRelPath)
     const modalTitle = t('modal.title', { path: pagePath, device: deviceLabel })
     const diffInfo =
       result.diffPixels !== undefined && result.totalPixels !== undefined
@@ -105,6 +121,10 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none';"
+  />
   <title>${escapeHtml(msg.pageTitle)}</title>
   <style>
     :root {
@@ -345,11 +365,11 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
     <div class="cards">
       <div class="card">
         <div class="card-label">${escapeHtml(msg.siteA)}</div>
-        <div class="card-value">${escapeHtml(siteA.url)}</div>
+        <div class="card-value">${escapeHtml(stripUrlCredentials(siteA.url))}</div>
       </div>
       <div class="card">
         <div class="card-label">${escapeHtml(msg.siteB)}</div>
-        <div class="card-value">${escapeHtml(siteB.url)}</div>
+        <div class="card-value">${escapeHtml(stripUrlCredentials(siteB.url))}</div>
       </div>
       <div class="card">
         <div class="card-label">${escapeHtml(msg.pcSummary)}</div>

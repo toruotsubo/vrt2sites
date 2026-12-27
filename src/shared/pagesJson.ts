@@ -1,5 +1,5 @@
 import { t } from '../locales'
-import { extractBaseDirectory, parseSiteUrl } from './sanitize'
+import { extractBaseDirectory, isWithinBaseDirectory, parseSiteUrl } from './sanitize'
 import type { AlignedUrlRow, DeviceType, PageAction, PageDefinition } from './types'
 
 const VALID_DEVICES = new Set<DeviceType>(['pc', 'sp'])
@@ -7,6 +7,9 @@ const VALID_WAIT_STATES = new Set(['attached', 'detached', 'visible', 'hidden'])
 const MAX_WAIT_MS = 60000
 const MIN_SELECTOR_TIMEOUT_MS = 100
 const MAX_SELECTOR_TIMEOUT_MS = 120000
+export const MAX_PAGES_JSON_BYTES = 5 * 1024 * 1024
+export const MAX_JSON_PAGES = 2000
+export const MAX_ACTIONS_PER_PAGE = 50
 
 export const SAMPLE_PAGES_JSON = `{
   "pages": [
@@ -212,6 +215,9 @@ export function parsePagesJson(rawText: string): PageDefinition[] {
   if (!Array.isArray(rawPages) || rawPages.length === 0) {
     throw new Error(t('errors.json.emptyPages'))
   }
+  if (rawPages.length > MAX_JSON_PAGES) {
+    throw new Error(t('errors.json.tooManyPages', { max: MAX_JSON_PAGES }))
+  }
 
   return rawPages.map((entry, idx) => {
     if (!isPlainObject(entry)) {
@@ -249,6 +255,11 @@ export function parsePagesJson(rawText: string): PageDefinition[] {
       if (!Array.isArray(entry.actions)) {
         throw new Error(t('errors.json.actionsNotArray', { index: idx }))
       }
+      if (entry.actions.length > MAX_ACTIONS_PER_PAGE) {
+        throw new Error(
+          t('errors.json.tooManyActions', { index: idx, max: MAX_ACTIONS_PER_PAGE })
+        )
+      }
       actions = entry.actions.map((action, actionIdx) => validateAction(action, idx, actionIdx))
     }
 
@@ -284,6 +295,9 @@ export function resolveRelativeSiteUrl(baseSiteUrl: string, relativePath: string
   resolved.pathname = combinedPathname
   resolved.search = searchPart
   resolved.hash = ''
+  if (!isWithinBaseDirectory(resolved.pathname, baseDir)) {
+    throw new Error(t('errors.json.pathOutsideBaseDir', { path: relativePath }))
+  }
   return resolved.toString()
 }
 

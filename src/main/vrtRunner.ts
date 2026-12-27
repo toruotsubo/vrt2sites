@@ -7,9 +7,12 @@ import { getLocale, t } from '../locales'
 import { formatBrowserError } from '../shared/errorMapper'
 import { getRowDevices, getRowDisplayPath, resolveRelativeSiteUrl } from '../shared/pagesJson'
 import {
+  extractBaseDirectory,
   getDistinctDomainLabels,
+  isWithinBaseDirectory,
   parseSiteUrl,
-  sanitizePagePathForFilename
+  sanitizePagePathForFilename,
+  sanitizeVrtSettings
 } from '../shared/sanitize'
 import type {
   AlignedUrlRow,
@@ -22,7 +25,7 @@ import type {
   VrtResponse,
   VrtSummary
 } from '../shared/types'
-import { createSiteContext, launchSystemBrowser } from './browser'
+import { createSiteContext, launchSystemBrowser, navigateWithRecovery } from './browser'
 import { generateVrtConfigFile } from './configGenerator'
 import { generateHtmlReport } from './reportGenerator'
 
@@ -240,12 +243,17 @@ async function captureFullPage(
   url: string,
   timeoutMs: number,
   fixedElementsMode: FixedElementsMode,
-  actions: PageAction[] = []
+  actions: PageAction[] = [],
+  signal?: AbortSignal
 ): Promise<{ buffer: Buffer; title: string }> {
   const page = await context.newPage()
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: timeoutMs })
-    await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => undefined)
+    await navigateWithRecovery(page, url, {
+      waitUntil: 'load',
+      timeoutMs,
+      settleNetworkIdleMs: 4000,
+      signal
+    })
 
     // Wait for fonts and scroll incrementally to the true bottom with behavior: 'instant'
     // so scroll-reveal effects (IntersectionObserver / AOS / GSAP) and lazy images trigger reliably.
@@ -416,6 +424,61 @@ async function captureFullPage(
   }
 }
 
+function isSystemProtectedDirectory(resolvedPath: string): boolean {
+  const parsed = path.parse(resolvedPath)
+  // Reject filesystem / drive root (e.g. "C:\", "/")
+  if (parsed.root === resolvedPath) {
+    return true
+  }
+
+  if (process.platform === 'win32') {
+    const lower = resolvedPath.toLowerCase()
+    const protectedRoots = [
+      process.env.SystemRoot,
+      process.env.WINDIR,
+      process.env.ProgramFiles,
+      process.env['ProgramFiles(x86)'],
+      process.env.ProgramData
+    ]
+      .filter((dir): dir is string => Boolean(dir?.trim()))
+      .map((dir) => path.resolve(dir).toLowerCase())
+
+    for (const root of protectedRoots) {
+      if (lower === root || lower.startsWith(`${root}${path.sep}`)) {
+        return true
+      }
+    }
+  } else {
+    const protectedUnix = ['/bin', '/sbin', '/usr', '/etc', '/sys', '/proc', '/dev', '/boot', '/lib']
+    for (const root of protectedUnix) {
+      if (resolvedPath === root || resolvedPath.startsWith(`${root}/`)) {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+/**
+ * Validates and resolves a user-supplied VRT output directory, rejecting UNC/network paths,
+ * control characters, filesystem roots, and OS system directories.
+ */
+export function validateOutputDirectory(rawOutputDir: string): string {
+  const trimmed = (rawOutputDir ?? '').trim()
+  if (!trimmed) {
+    throw new Error(t('errors.missingOutputDir'))
+  }
+  if (/[\x00-\x1f\x7f]/.test(trimmed) || trimmed.startsWith('\\\\') || trimmed.startsWith('//')) {
+    throw new Error(t('errors.invalidOutputDir'))
+  }
+  const resolved = path.resolve(trimmed)
+  if (resolved.startsWith('\\\\') || isSystemProtectedDirectory(resolved)) {
+    throw new Error(t('errors.invalidOutputDir'))
+  }
+  return resolved
+}
+
 async function prepareScreenshotsDir(outputDir: string): Promise<string> {
   await fs.mkdir(outputDir, { recursive: true })
   const screenshotsDir = path.join(outputDir, 'screenshots')
@@ -441,11 +504,9 @@ export async function runVrtComparison(
   onProgress: (event: ProgressEvent) => void,
   signal: AbortSignal
 ): Promise<VrtResponse> {
-  const { siteA, siteB, outputDir, settings } = request
-
-  if (!outputDir.trim()) {
-    throw new Error(t('errors.missingOutputDir'))
-  }
+  const { siteA, siteB } = request
+  const outputDir = validateOutputDirectory(request.outputDir)
+  const settings = sanitizeVrtSettings(request.settings)
 
   let parsedSiteA: URL
   let parsedSiteB: URL
@@ -459,6 +520,8 @@ export async function runVrtComparison(
   } catch {
     throw new Error(t('errors.invalidUrlB'))
   }
+  const baseDirA = extractBaseDirectory(parsedSiteA)
+  const baseDirB = extractBaseDirectory(parsedSiteB)
 
   const rows: AlignedUrlRow[] = request.rows.map((row) => {
     const targetDevices = getRowDevices(row)
@@ -555,8 +618,12 @@ export async function runVrtComparison(
         continue
       }
 
-      const contextA = await createSiteContext(browser, siteA, device)
-      const contextB = await createSiteContext(browser, siteB, device)
+      const contextA = await createSiteContext(browser, siteA, device, {
+        ignoreHTTPSErrors: settings.ignoreHttpsErrors
+      })
+      const contextB = await createSiteContext(browser, siteB, device, {
+        ignoreHTTPSErrors: settings.ignoreHttpsErrors
+      })
 
       try {
         for (const row of deviceRows) {
@@ -583,8 +650,13 @@ export async function runVrtComparison(
           try {
             const targetUrlA = parseSiteUrl(row.siteA!.fullUrl)
             const targetUrlB = parseSiteUrl(row.siteB!.fullUrl)
-            if (targetUrlA.origin !== parsedSiteA.origin || targetUrlB.origin !== parsedSiteB.origin) {
-              throw new Error('Target URL origin mismatch')
+            if (
+              targetUrlA.origin !== parsedSiteA.origin ||
+              targetUrlB.origin !== parsedSiteB.origin ||
+              !isWithinBaseDirectory(targetUrlA.pathname, baseDirA) ||
+              !isWithinBaseDirectory(targetUrlB.pathname, baseDirB)
+            ) {
+              throw new Error('Target URL origin or base directory mismatch')
             }
 
             const [captureA, captureB] = await Promise.all([
@@ -593,14 +665,16 @@ export async function runVrtComparison(
                 targetUrlA.toString(),
                 settings.pageTimeoutMs,
                 settings.fixedElementsMode,
-                row.actions ?? []
+                row.actions ?? [],
+                signal
               ),
               captureFullPage(
                 contextB,
                 targetUrlB.toString(),
                 settings.pageTimeoutMs,
                 settings.fixedElementsMode,
-                row.actions ?? []
+                row.actions ?? [],
+                signal
               )
             ])
 

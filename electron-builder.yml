@@ -5,6 +5,8 @@ directories:
   buildResources: build
   output: dist
 extraResources:
+  - from: build/icon.ico
+    to: icon.ico
   - from: build/icon.png
     to: icon.png
 extraFiles:
@@ -24,6 +26,7 @@ files:
   - '!electron.vite.config.*'
   - '!tsconfig*.json'
 win:
+  icon: build/icon.ico
   target:
     - nsis
     - portable

@@ -1,4 +1,4 @@
-import type { Browser } from 'playwright-core'
+import type { Browser, Page } from 'playwright-core'
 import { t } from '../locales'
 import { formatBrowserError, formatHttpStatusError } from '../shared/errorMapper'
 import {
@@ -9,7 +9,8 @@ import {
   normalizeExcludedDirectories,
   normalizeUrlPath,
   parseSiteUrl,
-  resolveCrawlableUrl
+  resolveCrawlableUrl,
+  sanitizeCrawlSettings
 } from '../shared/sanitize'
 import type {
   CrawledPage,
@@ -18,18 +19,37 @@ import type {
   ProgressEvent,
   SiteConfig
 } from '../shared/types'
-import { createSiteContext, launchSystemBrowser } from './browser'
+import {
+  createSiteContext,
+  isNavigationInterruptedError,
+  launchSystemBrowser,
+  navigateWithRecovery
+} from './browser'
 
 interface QueueItem {
   url: string
   depth: number
 }
 
+async function readPageTitleSafely(page: Page, timeoutMs: number): Promise<string> {
+  try {
+    return (await page.title()).trim()
+  } catch (err) {
+    if (!isNavigationInterruptedError(err)) {
+      throw err
+    }
+    await page
+      .waitForLoadState('domcontentloaded', { timeout: Math.min(timeoutMs, 5000) })
+      .catch(() => undefined)
+    return (await page.title().catch(() => '')).trim()
+  }
+}
+
 async function crawlSingleSite(
   browser: Browser,
   site: SiteConfig,
   siteLabel: string,
-  limits: CrawlRequest['settings'],
+  limits: ReturnType<typeof sanitizeCrawlSettings>,
   excludeDirs: string[],
   onProgress: (event: ProgressEvent) => void,
   signal: AbortSignal
@@ -37,13 +57,15 @@ async function crawlSingleSite(
   const startUrl = parseSiteUrl(site.url)
   const baseOrigin = startUrl.origin
   const baseDir = extractBaseDirectory(startUrl)
-  const context = await createSiteContext(browser, site)
-  const page = await context.newPage()
+  const context = await createSiteContext(browser, site, undefined, {
+    ignoreHTTPSErrors: limits.ignoreHttpsErrors
+  })
 
   const pages: CrawledPage[] = []
   const warnings: string[] = []
   const visitedPaths = new Set<string>()
   const queuedUrls = new Set<string>()
+  const maxQueuedUrls = Math.max(limits.maxPages * 10, 500)
   const queue: QueueItem[] = [{ url: startUrl.toString(), depth: 0 }]
   queuedUrls.add(startUrl.toString())
 
@@ -55,15 +77,15 @@ async function crawlSingleSite(
 
       const item = queue.shift()!
       let responseStatus = 0
+      const page = await context.newPage()
 
       try {
-        const response = await page.goto(item.url, {
+        const response = await navigateWithRecovery(page, item.url, {
           waitUntil: 'domcontentloaded',
-          timeout: limits.pageTimeoutMs
+          timeoutMs: limits.pageTimeoutMs,
+          settleNetworkIdleMs: 3000,
+          signal
         })
-
-        // Wait briefly for JS rendering / SPA links without hanging on long-polling
-        await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined)
 
         if (signal.aborted) {
           break
@@ -100,7 +122,7 @@ async function crawlSingleSite(
         }
         visitedPaths.add(normalizedPath)
 
-        const title = (await page.title()).trim()
+        const title = await readPageTitleSafely(page, limits.pageTimeoutMs)
         pages.push({
           path: normalizedPath,
           fullUrl: finalUrl.toString(),
@@ -139,7 +161,11 @@ async function crawlSingleSite(
             if (isPathExcluded(resolvedPath, excludeDirs)) {
               continue
             }
-            if (!visitedPaths.has(resolvedPath) && !queuedUrls.has(resolvedStr)) {
+            if (
+              queuedUrls.size < maxQueuedUrls &&
+              !visitedPaths.has(resolvedPath) &&
+              !queuedUrls.has(resolvedStr)
+            ) {
               queuedUrls.add(resolvedStr)
               queue.push({ url: resolvedStr, depth: item.depth + 1 })
             }
@@ -157,6 +183,8 @@ async function crawlSingleSite(
           throw new Error(t('errors.navigationError', { siteLabel, url: item.url, reason }))
         }
         warnings.push(t('errors.navigationError', { siteLabel, url: item.url, reason }))
+      } finally {
+        await page.close().catch(() => undefined)
       }
     }
 
@@ -191,6 +219,7 @@ export async function crawlTwoSites(
   }
 
   const excludeDirs = normalizeExcludedDirectories(request.excludeDirs)
+  const safeSettings = sanitizeCrawlSettings(request.settings)
 
   const browser = await launchSystemBrowser()
   try {
@@ -198,7 +227,7 @@ export async function crawlTwoSites(
       browser,
       request.siteA,
       t('site.siteATitle'),
-      request.settings,
+      safeSettings,
       excludeDirs,
       onProgress,
       signal
@@ -218,7 +247,7 @@ export async function crawlTwoSites(
       browser,
       request.siteB,
       t('site.siteBTitle'),
-      request.settings,
+      safeSettings,
       excludeDirs,
       onProgress,
       signal
