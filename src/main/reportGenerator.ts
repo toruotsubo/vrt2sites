@@ -4,6 +4,7 @@ import { getLocale, getMessages, t } from '../locales'
 import { getRowDisplayPath } from '../shared/pagesJson'
 import { stripUrlCredentials } from '../shared/sanitize'
 import type { AlignedUrlRow, DeviceComparisonResult, SiteConfig, VrtSummary } from '../shared/types'
+import { isRowNeedsReview } from '../shared/vrtFilter'
 
 interface HtmlReportInput {
   outputDir: string
@@ -89,9 +90,17 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
   const modalMsg = messages.modal
   const tableMsg = messages.table
 
+  const totalRows = rows.length
+  const needsReviewCount = rows.filter(isRowNeedsReview).length
+  const initialVisibleCountText = t('report.visibleCount', {
+    visible: totalRows,
+    total: totalRows
+  })
+
   const tableRowsHtml = rows
     .map((row) => {
       const rowClass = row.existsInBoth ? '' : 'row-unmatched'
+      const needsReviewAttr = isRowNeedsReview(row) ? 'true' : 'false'
       const titleA = row.siteA ? row.siteA.title || '-' : msg.onlyOneSide
       const titleB = row.siteB ? row.siteB.title || '-' : msg.onlyOneSide
       const displayPath = getRowDisplayPath(row)
@@ -106,7 +115,7 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
         ? renderStatusCell(row.sp, displayPath, tableMsg.spLabel, msg)
         : `<span class="badge badge-unmatched">-</span>`
 
-      return `<tr class="${rowClass}">
+      return `<tr class="${rowClass}" data-needs-review="${needsReviewAttr}">
         <td class="col-path">${escapeHtml(displayPath)}${actionNote}</td>
         <td>${escapeHtml(titleA)}</td>
         <td>${escapeHtml(titleB)}</td>
@@ -180,6 +189,64 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
       border: 1px solid var(--border);
       border-radius: 12px;
       overflow: hidden;
+    }
+    .table-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+    }
+    .table-count {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .filter-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .filter-btn:hover { background: var(--accent); color: var(--accent-fg); }
+    .filter-btn.active {
+      background: var(--fg);
+      border-color: var(--fg);
+      color: #ffffff;
+    }
+    .filter-btn.active:hover { filter: brightness(1.1); }
+    .filter-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+    .filter-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      padding: 2px 6px;
+      border-radius: 9999px;
+      font-size: 11px;
+      line-height: 1;
+      background: var(--muted-bg);
+      color: var(--muted);
+    }
+    .filter-btn.active .filter-count {
+      background: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+    }
+    .filter-empty-row td {
+      text-align: center;
+      color: var(--muted);
+      padding: 32px 16px;
     }
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); }
@@ -382,6 +449,16 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
     </div>
 
     <div class="table-wrap">
+      <div class="table-toolbar">
+        <div id="visibleCount" class="table-count">${escapeHtml(initialVisibleCountText)}</div>
+        <button id="filterNeedsReview" type="button" class="filter-btn" aria-pressed="false">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+          </svg>
+          <span>${escapeHtml(msg.filterNeedsReview)}</span>
+          <span class="filter-count">${needsReviewCount}</span>
+        </button>
+      </div>
       <table>
         <thead>
           <tr>
@@ -394,6 +471,9 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
         </thead>
         <tbody>
           ${tableRowsHtml}
+          <tr id="emptyFilterRow" class="filter-empty-row" hidden>
+            <td colspan="5">${escapeHtml(msg.filterNeedsReviewEmpty)}</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -441,6 +521,41 @@ export async function generateHtmlReport(input: HtmlReportInput): Promise<string
 
   <script>
     (function () {
+      var filterBtn = document.getElementById('filterNeedsReview');
+      var visibleCountEl = document.getElementById('visibleCount');
+      var emptyFilterRow = document.getElementById('emptyFilterRow');
+      var dataRows = Array.prototype.slice.call(document.querySelectorAll('tbody tr[data-needs-review]'));
+      var visibleCountTemplate = ${JSON.stringify(msg.visibleCount).replace(/</g, '\\u003c')};
+      var onlyNeedsReview = false;
+
+      function applyFilter() {
+        var visible = 0;
+        dataRows.forEach(function (row) {
+          var hide = onlyNeedsReview && row.getAttribute('data-needs-review') !== 'true';
+          row.hidden = hide;
+          if (!hide) visible += 1;
+        });
+        if (filterBtn) {
+          filterBtn.classList.toggle('active', onlyNeedsReview);
+          filterBtn.setAttribute('aria-pressed', String(onlyNeedsReview));
+        }
+        if (visibleCountEl) {
+          visibleCountEl.textContent = visibleCountTemplate
+            .replace('{visible}', String(visible))
+            .replace('{total}', String(dataRows.length));
+        }
+        if (emptyFilterRow) {
+          emptyFilterRow.hidden = !(onlyNeedsReview && visible === 0);
+        }
+      }
+
+      if (filterBtn) {
+        filterBtn.addEventListener('click', function () {
+          onlyNeedsReview = !onlyNeedsReview;
+          applyFilter();
+        });
+      }
+
       var backdrop = document.getElementById('diffModal');
       var titleEl = document.getElementById('modalTitle');
       var descEl = document.getElementById('modalDesc');

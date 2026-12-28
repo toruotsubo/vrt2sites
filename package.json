@@ -1,6 +1,6 @@
 {
   "name": "vrt2sites",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "2つのWebサイト間でビジュアルリグレッションテスト（VRT）を行うデスクトップアプリ",
   "author": "Toru Otsubo",
   "license": "MIT",

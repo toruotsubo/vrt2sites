@@ -60,6 +60,9 @@
     "summary": "Total {total} / Matched {matched} / Selected {selected}",
     "selectAll": "Select All",
     "deselectAll": "Deselect All",
+    "filterNeedsReview": "Needs Review",
+    "filterNeedsReviewEmpty": "No pages require review.",
+    "showAll": "Show All",
     "colTarget": "Run",
     "colStatus": "Result (PC / SP)",
     "colSiteA": "Source Site (URL / Title)",
@@ -208,6 +211,9 @@
     "tabDiff": "Diff Image",
     "tabSiteA": "Source Site",
     "tabSiteB": "Target Site",
-    "close": "Close"
+    "close": "Close",
+    "filterNeedsReview": "Needs Review",
+    "filterNeedsReviewEmpty": "No pages require review.",
+    "visibleCount": "Showing {visible} of {total}"
   }
 }

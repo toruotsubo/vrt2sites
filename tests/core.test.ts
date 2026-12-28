@@ -36,7 +36,8 @@ import {
   sanitizeVrtSettings,
   stripUrlCredentials
 } from '../src/shared/sanitize'
-import { DEFAULT_VRT_SETTINGS } from '../src/shared/types'
+import { DEFAULT_VRT_SETTINGS, type AlignedUrlRow } from '../src/shared/types'
+import { isRowNeedsReview } from '../src/shared/vrtFilter'
 import {
   checkAvailableBrowser,
   isNavigationInterruptedError,
@@ -46,6 +47,11 @@ import {
 import { generateVrtConfigFile } from '../src/main/configGenerator'
 import { crawlTwoSites } from '../src/main/crawler'
 import { generateHtmlReport } from '../src/main/reportGenerator'
+import {
+  resolveTaskbarProgress,
+  TaskbarProgressController,
+  type TaskbarProgressTarget
+} from '../src/main/taskbarProgress'
 import { comparePngBuffers, runVrtComparison, validateOutputDirectory } from '../src/main/vrtRunner'
 
 function createSolidPng(width: number, height: number, r: number, g: number, b: number): Buffer {
@@ -476,6 +482,112 @@ function runUnitTests(): void {
     /上限/
   )
 
+  // 11. Taskbar progress calculation & controller state transitions
+  assert.deepEqual(
+    resolveTaskbarProgress({ phase: 'crawl', message: 'crawling', current: 3, total: 100 }, 'win32'),
+    { progress: 2, options: { mode: 'indeterminate' } }
+  )
+  assert.deepEqual(
+    resolveTaskbarProgress({ phase: 'crawl', message: 'crawling', current: 3, total: 100 }, 'darwin'),
+    { progress: 2 }
+  )
+  assert.deepEqual(
+    resolveTaskbarProgress({ phase: 'vrt', message: 'starting', current: 0, total: 4 }, 'win32'),
+    { progress: 2, options: { mode: 'indeterminate' } }
+  )
+  assert.deepEqual(
+    resolveTaskbarProgress({ phase: 'vrt', message: 'capturing', current: 2, total: 4 }, 'win32'),
+    { progress: 0.5, options: { mode: 'normal' } }
+  )
+  assert.deepEqual(
+    resolveTaskbarProgress({ phase: 'vrt', message: 'capturing', current: 6, total: 4 }, 'darwin'),
+    { progress: 1 }
+  )
+
+  const winCalls: Array<{ progress: number; mode?: string }> = []
+  let winDestroyed = false
+  const mockWinTarget: TaskbarProgressTarget = {
+    isDestroyed: () => winDestroyed,
+    setProgressBar: (progress, options) => {
+      winCalls.push({ progress, mode: options?.mode })
+    }
+  }
+  const winController = new TaskbarProgressController(() => mockWinTarget, {
+    platform: 'win32',
+    activeErrorDurationMs: 0
+  })
+  winController.startIndeterminate()
+  winController.update({ phase: 'vrt', message: 'step', current: 1, total: 4 })
+  winController.clear()
+  // clearError when no error is active must be a no-op
+  winController.clearError()
+  // Inactive error keeps red error bar until focus (clearError)
+  winController.showError(true)
+  winController.clearError()
+  // Destroyed window must not receive setProgressBar calls
+  winDestroyed = true
+  winController.startIndeterminate()
+
+  assert.deepEqual(winCalls, [
+    { progress: 2, mode: 'indeterminate' },
+    { progress: 0.25, mode: 'normal' },
+    { progress: -1, mode: 'none' },
+    { progress: 1, mode: 'error' },
+    { progress: -1, mode: 'none' }
+  ])
+
+  const macCalls: Array<{ progress: number; mode?: string }> = []
+  const macController = new TaskbarProgressController(
+    () => ({
+      isDestroyed: () => false,
+      setProgressBar: (progress, options) => {
+        macCalls.push({ progress, mode: options?.mode })
+      }
+    }),
+    { platform: 'darwin' }
+  )
+  macController.showError(true)
+  assert.deepEqual(macCalls, [{ progress: -1, mode: undefined }])
+
+  // 12. Needs-review row filtering (Plan B: warn / ng / error / single-side only; exclude all-OK & pending)
+  const makeFilterRow = (
+    overrides: Partial<AlignedUrlRow>
+  ): AlignedUrlRow => ({
+    path: '/sample',
+    siteA: { path: '/sample', fullUrl: 'https://a.example.com/sample', title: 'A', status: 200 },
+    siteB: { path: '/sample', fullUrl: 'https://b.example.com/sample', title: 'B', status: 200 },
+    existsInBoth: true,
+    checked: true,
+    pc: { status: 'ok', diffPercent: 0 },
+    sp: { status: 'ok', diffPercent: 0 },
+    ...overrides
+  })
+  assert.equal(isRowNeedsReview(makeFilterRow({})), false)
+  assert.equal(isRowNeedsReview(makeFilterRow({ sp: { status: 'skipped' } })), false)
+  assert.equal(
+    isRowNeedsReview(makeFilterRow({ checked: false, pc: { status: 'pending' }, sp: { status: 'pending' } })),
+    false
+  )
+  assert.equal(
+    isRowNeedsReview(makeFilterRow({ checked: false, pc: { status: 'pending' }, sp: { status: 'skipped' } })),
+    false
+  )
+  assert.equal(isRowNeedsReview(makeFilterRow({ pc: { status: 'warn', diffPercent: 3 } })), true)
+  assert.equal(isRowNeedsReview(makeFilterRow({ sp: { status: 'ng', diffPercent: 15 } })), true)
+  assert.equal(isRowNeedsReview(makeFilterRow({ pc: { status: 'error', error: 'timeout' } })), true)
+  assert.equal(
+    isRowNeedsReview(
+      makeFilterRow({
+        siteB: null,
+        existsInBoth: false,
+        checked: false,
+        pc: { status: 'pending' },
+        sp: { status: 'pending' }
+      })
+    ),
+    true
+  )
+
   console.log('[PASS] Unit tests succeeded')
 }
 
@@ -659,6 +771,35 @@ async function runEndToEndTest(): Promise<void> {
     assert.ok(reportContent.includes('data-tab="sideBySide"'), 'Missing sideBySide tab in report.html diff modal')
     assert.ok(reportContent.includes('data-diff-info="差分ピクセル:'), 'Missing diff pixel info in report.html diff modal')
     assert.ok(reportContent.includes('data-title="差分確認 - /diff.html (PC)"'), 'Missing formatted modal title in report.html')
+    assert.ok(reportContent.includes('id="filterNeedsReview"'), 'Missing needs-review filter button in report.html')
+    assert.ok(reportContent.includes('<span>要確認</span>'), 'Missing Japanese needs-review button label in report.html')
+    assert.ok(reportContent.includes('<span class="filter-count">2</span>'), 'Expected 2 needs-review rows (/diff.html and /only-a.html)')
+    assert.equal((reportContent.match(/data-needs-review="true"/g) ?? []).length, 2)
+    assert.equal((reportContent.match(/data-needs-review="false"/g) ?? []).length, 2)
+
+    // Verify interactive filtering behavior in report.html via real browser
+    const reportBrowser = await launchSystemBrowser()
+    try {
+      const reportPage = await reportBrowser.newPage()
+      await reportPage.goto(`file:///${vrtRes.reportPath.replace(/\\/g, '/')}`, { waitUntil: 'domcontentloaded' })
+      const getVisibleRowPaths = () =>
+        reportPage.evaluate(() =>
+          Array.from(document.querySelectorAll('tbody tr[data-needs-review]'))
+            .filter((el) => !(el as HTMLElement).hidden)
+            .map((el) => el.querySelector('.col-path')?.textContent?.trim() ?? '')
+        )
+
+      assert.deepEqual(await getVisibleRowPaths(), ['/', '/diff.html', '/js-page.html', '/only-a.html'])
+      await reportPage.click('#filterNeedsReview')
+      assert.deepEqual(await getVisibleRowPaths(), ['/diff.html', '/only-a.html'])
+      assert.equal(await reportPage.getAttribute('#filterNeedsReview', 'aria-pressed'), 'true')
+      assert.equal(await reportPage.textContent('#visibleCount'), '表示: 2 / 4 件')
+      await reportPage.click('#filterNeedsReview')
+      assert.deepEqual(await getVisibleRowPaths(), ['/', '/diff.html', '/js-page.html', '/only-a.html'])
+      assert.equal(await reportPage.getAttribute('#filterNeedsReview', 'aria-pressed'), 'false')
+    } finally {
+      await reportBrowser.close().catch(() => undefined)
+    }
 
     console.log('[PASS] End-to-end crawl + VRT + config + HTML report + security verification succeeded')
   } finally {
@@ -1455,8 +1596,30 @@ async function runGeneratorSecurityTest(): Promise<void> {
   }
 }
 
+async function runTaskbarActiveErrorAutoClearTest(): Promise<void> {
+  const calls: Array<{ progress: number; mode?: string }> = []
+  const controller = new TaskbarProgressController(
+    () => ({
+      isDestroyed: () => false,
+      setProgressBar: (progress, options) => {
+        calls.push({ progress, mode: options?.mode })
+      }
+    }),
+    { platform: 'win32', activeErrorDurationMs: 25 }
+  )
+  controller.showError(false)
+  assert.deepEqual(calls, [{ progress: 1, mode: 'error' }])
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(calls, [
+    { progress: 1, mode: 'error' },
+    { progress: -1, mode: 'none' }
+  ])
+  console.log('[PASS] Taskbar active-error auto-clear test succeeded')
+}
+
 async function main(): Promise<void> {
   runUnitTests()
+  await runTaskbarActiveErrorAutoClearTest()
   await runGeneratorSecurityTest()
   await runEndToEndTest()
   await runSubdirectoryVirtualRootTest()

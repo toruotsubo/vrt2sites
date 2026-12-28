@@ -23,6 +23,7 @@ import { MAX_PAGES_JSON_BYTES, parsePagesJson, SAMPLE_PAGES_JSON } from '../shar
 import type { CrawlRequest, ProgressEvent, VrtRequest } from '../shared/types'
 import { checkAvailableBrowser } from './browser'
 import { crawlTwoSites } from './crawler'
+import { TaskbarProgressController } from './taskbarProgress'
 import { runVrtComparison, validateOutputDirectory } from './vrtRunner'
 
 const APP_USER_MODEL_ID = 'com.vrt2sites.app'
@@ -34,6 +35,7 @@ let activeVrtController: AbortController | null = null
 let authorizedOutputDir: string | null = null
 let authorizedReportPath: string | null = null
 const activeNotifications = new Set<Notification>()
+const taskbarProgress = new TaskbarProgressController(() => mainWindow)
 
 function normalizeForCompare(filePath: string): string {
   const resolved = path.resolve(filePath)
@@ -203,6 +205,7 @@ function focusMainWindow(): void {
     mainWindow.show()
   }
   mainWindow.flashFrame(false)
+  taskbarProgress.clearError()
   mainWindow.focus()
 }
 
@@ -299,9 +302,11 @@ function createWindow(): void {
 
   mainWindow.on('focus', () => {
     mainWindow?.flashFrame(false)
+    taskbarProgress.clearError()
   })
 
   mainWindow.on('closed', () => {
+    taskbarProgress.reset()
     mainWindow = null
   })
 
@@ -384,20 +389,36 @@ function registerIpcHandlers(): void {
     }
     const controller = new AbortController()
     activeCrawlController = controller
+    taskbarProgress.startIndeterminate()
+    let keptErrorState = false
+    const onCrawlProgress = (event: ProgressEvent): void => {
+      sendProgress(event)
+      if (activeCrawlController === controller && !controller.signal.aborted) {
+        taskbarProgress.update(event)
+      }
+    }
     try {
-      const response = await crawlTwoSites(request, sendProgress, controller.signal)
+      const response = await crawlTwoSites(request, onCrawlProgress, controller.signal)
       if (!response.cancelled && !controller.signal.aborted) {
         notifyIfInactive(t('notification.crawlDone'))
       }
       return response
     } catch (err) {
       if (!controller.signal.aborted) {
+        const inactive = isMainWindowInactive()
+        if (activeCrawlController === controller) {
+          taskbarProgress.showError(inactive)
+          keptErrorState = true
+        }
         notifyIfInactive(t('notification.error'))
       }
       throw err
     } finally {
       if (activeCrawlController === controller) {
         activeCrawlController = null
+        if (!keptErrorState && !activeVrtController) {
+          taskbarProgress.clear()
+        }
       }
     }
   })
@@ -412,11 +433,19 @@ function registerIpcHandlers(): void {
     }
     const controller = new AbortController()
     activeVrtController = controller
+    taskbarProgress.startIndeterminate()
+    let keptErrorState = false
+    const onVrtProgress = (event: ProgressEvent): void => {
+      sendProgress(event)
+      if (activeVrtController === controller && !controller.signal.aborted) {
+        taskbarProgress.update(event)
+      }
+    }
     try {
       const safeOutputDir = validateOutputDirectory(request.outputDir)
       const response = await runVrtComparison(
         { ...request, outputDir: safeOutputDir },
-        sendProgress,
+        onVrtProgress,
         controller.signal
       )
       authorizedOutputDir = safeOutputDir
@@ -427,12 +456,20 @@ function registerIpcHandlers(): void {
       return response
     } catch (err) {
       if (!controller.signal.aborted) {
+        const inactive = isMainWindowInactive()
+        if (activeVrtController === controller) {
+          taskbarProgress.showError(inactive)
+          keptErrorState = true
+        }
         notifyIfInactive(t('notification.error'))
       }
       throw err
     } finally {
       if (activeVrtController === controller) {
         activeVrtController = null
+        if (!keptErrorState && !activeCrawlController) {
+          taskbarProgress.clear()
+        }
       }
     }
   })

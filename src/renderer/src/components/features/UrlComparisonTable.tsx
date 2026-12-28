@@ -1,7 +1,9 @@
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
   FileJson,
+  Filter,
   Globe2,
   Monitor,
   Search,
@@ -11,6 +13,7 @@ import {
 import { t } from '@locales/index'
 import { getRowId } from '@shared/pagesJson'
 import type { AlignedUrlRow, DeviceComparisonResult, DeviceType } from '@shared/types'
+import { isRowNeedsReview } from '@shared/vrtFilter'
 import { cn } from '@renderer/lib/utils'
 import { Badge } from '@renderer/components/ui/badge'
 import { Button } from '@renderer/components/ui/button'
@@ -147,8 +150,21 @@ export function UrlComparisonTable({
   onFetchUrls,
   onLoadPagesJson
 }: UrlComparisonTableProps) {
+  const [needsReviewOnly, setNeedsReviewOnly] = useState(false)
+
+  useEffect(() => {
+    if (rows.length === 0 || isLoading) {
+      setNeedsReviewOnly(false)
+    }
+  }, [rows.length, isLoading])
+
   const matchedCount = rows.filter((r) => r.existsInBoth).length
   const selectedCount = rows.filter((r) => r.existsInBoth && r.checked).length
+  const needsReviewCount = useMemo(() => rows.filter(isRowNeedsReview).length, [rows])
+  const visibleRows = useMemo(
+    () => (needsReviewOnly ? rows.filter(isRowNeedsReview) : rows),
+    [rows, needsReviewOnly]
+  )
 
   return (
     <Card className="flex flex-1 flex-col overflow-hidden">
@@ -165,26 +181,50 @@ export function UrlComparisonTable({
             </CardDescription>
           )}
         </div>
-        {rows.length > 0 && matchedCount > 0 && (
-          <div className="flex items-center gap-2">
+        {rows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant={needsReviewOnly ? 'default' : 'outline'}
               size="sm"
-              disabled={isBusy}
-              onClick={() => onToggleAll(true)}
+              aria-pressed={needsReviewOnly}
+              onClick={() => setNeedsReviewOnly((prev) => !prev)}
             >
-              {t('table.selectAll')}
+              <Filter className="h-3.5 w-3.5" />
+              <span>{t('table.filterNeedsReview')}</span>
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-0.5 text-[11px] leading-none',
+                  needsReviewOnly
+                    ? 'bg-primary-foreground/20 text-primary-foreground'
+                    : 'bg-muted text-muted-foreground'
+                )}
+              >
+                {needsReviewCount}
+              </span>
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={isBusy}
-              onClick={() => onToggleAll(false)}
-            >
-              {t('table.deselectAll')}
-            </Button>
+            {matchedCount > 0 && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => onToggleAll(true)}
+                >
+                  {t('table.selectAll')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => onToggleAll(false)}
+                >
+                  {t('table.deselectAll')}
+                </Button>
+              </>
+            )}
           </div>
         )}
       </CardHeader>
@@ -243,7 +283,26 @@ export function UrlComparisonTable({
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {rows.map((row) => {
+                {visibleRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-6 py-12 text-center">
+                      <div className="flex flex-col items-center gap-3">
+                        <p className="text-sm text-muted-foreground">
+                          {t('table.filterNeedsReviewEmpty')}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setNeedsReviewOnly(false)}
+                        >
+                          {t('table.showAll')}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  visibleRows.map((row) => {
                   const rowId = getRowId(row)
                   const isSingleSide = !row.existsInBoth
                   const isJsonRow = row.source === 'json'
@@ -362,7 +421,8 @@ export function UrlComparisonTable({
                       </td>
                     </tr>
                   )
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>

@@ -60,6 +60,9 @@
     "summary": "全 {total} 件 / 共通 {matched} 件 / VRT対象 {selected} 件",
     "selectAll": "全選択",
     "deselectAll": "全解除",
+    "filterNeedsReview": "要確認",
+    "filterNeedsReviewEmpty": "要確認のページはありません。",
+    "showAll": "すべて表示",
     "colTarget": "対象",
     "colStatus": "結果 (PC / SP)",
     "colSiteA": "比較元サイト (URL / タイトル)",
@@ -208,6 +211,9 @@
     "tabDiff": "差分画像",
     "tabSiteA": "比較元サイト",
     "tabSiteB": "比較先サイト",
-    "close": "閉じる"
+    "close": "閉じる",
+    "filterNeedsReview": "要確認",
+    "filterNeedsReviewEmpty": "要確認のページはありません。",
+    "visibleCount": "表示: {visible} / {total} 件"
   }
 }
