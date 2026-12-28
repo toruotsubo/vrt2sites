@@ -70,6 +70,7 @@ export function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [reportPath, setReportPath] = useState<string | null>(null)
+  const [hasVrtResult, setHasVrtResult] = useState(false)
 
   const [diffModalState, setDiffModalState] = useState<{
     open: boolean
@@ -169,6 +170,7 @@ export function App() {
     setStatusMessage(null)
     setWarnings([])
     setReportPath(null)
+    setHasVrtResult(false)
     setProgress(null)
     setIsCrawling(true)
 
@@ -261,6 +263,7 @@ export function App() {
     setErrorMessage(null)
     setStatusMessage(null)
     setProgress(null)
+    setHasVrtResult(false)
     setDiffModalState((prev) => ({ ...prev, open: false }))
     setIsRunningVrt(true)
 
@@ -276,6 +279,7 @@ export function App() {
 
       setRows(response.rows)
       setReportPath(response.reportPath)
+      setHasVrtResult(true)
 
       if (response.cancelled) {
         setStatusMessage(t('progress.vrtCancelled'))
@@ -331,6 +335,7 @@ export function App() {
     setErrorMessage(null)
     setWarnings([])
     setReportPath(null)
+    setHasVrtResult(false)
     setProgress(null)
   }
 
@@ -454,6 +459,7 @@ export function App() {
             rows={rows}
             isLoading={isCrawling}
             isBusy={isBusy}
+            showNeedsReviewFilter={hasVrtResult && !isBusy}
             canFetchFromEmpty={canFetchUrls}
             onToggleRow={handleToggleRow}
             onToggleAll={handleToggleAll}

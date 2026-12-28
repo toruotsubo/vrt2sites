@@ -25,6 +25,7 @@ interface UrlComparisonTableProps {
   rows: AlignedUrlRow[]
   isLoading: boolean
   isBusy: boolean
+  showNeedsReviewFilter: boolean
   canFetchFromEmpty: boolean
   onToggleRow: (rowId: string, checked: boolean) => void
   onToggleAll: (checked: boolean) => void
@@ -143,6 +144,7 @@ export function UrlComparisonTable({
   rows,
   isLoading,
   isBusy,
+  showNeedsReviewFilter,
   canFetchFromEmpty,
   onToggleRow,
   onToggleAll,
@@ -153,10 +155,10 @@ export function UrlComparisonTable({
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false)
 
   useEffect(() => {
-    if (rows.length === 0 || isLoading) {
+    if (rows.length === 0 || isLoading || !showNeedsReviewFilter) {
       setNeedsReviewOnly(false)
     }
-  }, [rows.length, isLoading])
+  }, [rows.length, isLoading, showNeedsReviewFilter])
 
   const matchedCount = rows.filter((r) => r.existsInBoth).length
   const selectedCount = rows.filter((r) => r.existsInBoth && r.checked).length
@@ -181,28 +183,30 @@ export function UrlComparisonTable({
             </CardDescription>
           )}
         </div>
-        {rows.length > 0 && (
+        {rows.length > 0 && (showNeedsReviewFilter || matchedCount > 0) && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant={needsReviewOnly ? 'default' : 'outline'}
-              size="sm"
-              aria-pressed={needsReviewOnly}
-              onClick={() => setNeedsReviewOnly((prev) => !prev)}
-            >
-              <Filter className="h-3.5 w-3.5" />
-              <span>{t('table.filterNeedsReview')}</span>
-              <span
-                className={cn(
-                  'rounded-full px-1.5 py-0.5 text-[11px] leading-none',
-                  needsReviewOnly
-                    ? 'bg-primary-foreground/20 text-primary-foreground'
-                    : 'bg-muted text-muted-foreground'
-                )}
+            {showNeedsReviewFilter && (
+              <Button
+                type="button"
+                variant={needsReviewOnly ? 'default' : 'outline'}
+                size="sm"
+                aria-pressed={needsReviewOnly}
+                onClick={() => setNeedsReviewOnly((prev) => !prev)}
               >
-                {needsReviewCount}
-              </span>
-            </Button>
+                <Filter className="h-3.5 w-3.5" />
+                <span>{t('table.filterNeedsReview')}</span>
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.5 text-[11px] leading-none',
+                    needsReviewOnly
+                      ? 'bg-primary-foreground/20 text-primary-foreground'
+                      : 'bg-muted text-muted-foreground'
+                  )}
+                >
+                  {needsReviewCount}
+                </span>
+              </Button>
+            )}
             {matchedCount > 0 && (
               <>
                 <Button
