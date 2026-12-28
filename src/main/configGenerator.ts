@@ -87,6 +87,7 @@ export interface Vrt2SitesConfig {
     warnDiffPercent: number
     ngDiffPercent: number
     fixedElementsMode: 'keep' | 'unfix' | 'hide'
+    crossOriginIframeDelayMs: number
   }
   crawl: {
     maxPages: number
@@ -125,7 +126,8 @@ const config: Vrt2SitesConfig = {
     colorThreshold: ${settings.colorThreshold},
     warnDiffPercent: ${settings.warnDiffPercent},
     ngDiffPercent: ${settings.ngDiffPercent},
-    fixedElementsMode: ${JSON.stringify(settings.fixedElementsMode)}
+    fixedElementsMode: ${JSON.stringify(settings.fixedElementsMode)},
+    crossOriginIframeDelayMs: ${settings.crossOriginIframeDelayMs}
   },
   crawl: {
     maxPages: ${settings.maxPages},

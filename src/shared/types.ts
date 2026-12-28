@@ -23,6 +23,7 @@ export interface VrtSettings {
   pageTimeoutMs: number
   fixedElementsMode: FixedElementsMode
   ignoreHttpsErrors: boolean
+  crossOriginIframeDelayMs: number
 }
 
 export const DEFAULT_VRT_SETTINGS: VrtSettings = {
@@ -38,7 +39,8 @@ export const DEFAULT_VRT_SETTINGS: VrtSettings = {
   maxDepth: 4,
   pageTimeoutMs: 60000,
   fixedElementsMode: 'keep',
-  ignoreHttpsErrors: false
+  ignoreHttpsErrors: false,
+  crossOriginIframeDelayMs: 0
 }
 
 export interface CrawledPage {

@@ -9,6 +9,7 @@ import { getRowDevices, getRowDisplayPath, resolveRelativeSiteUrl } from '../sha
 import {
   extractBaseDirectory,
   getDistinctDomainLabels,
+  hasCrossOriginIframeSrc,
   isWithinBaseDirectory,
   parseSiteUrl,
   sanitizePagePathForFilename,
@@ -238,12 +239,33 @@ async function executePageActions(
   }
 }
 
+function waitWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve()
+  }
+  if (signal?.aborted) {
+    return Promise.reject(new Error('Aborted'))
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new Error('Aborted'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 async function captureFullPage(
   context: BrowserContext,
   url: string,
   timeoutMs: number,
   fixedElementsMode: FixedElementsMode,
   actions: PageAction[] = [],
+  crossOriginIframeDelayMs = 0,
   signal?: AbortSignal
 ): Promise<{ buffer: Buffer; title: string }> {
   const page = await context.newPage()
@@ -254,6 +276,23 @@ async function captureFullPage(
       settleNetworkIdleMs: 4000,
       signal
     })
+
+    if (crossOriginIframeDelayMs > 0) {
+      const iframeSrcs = await page
+        .evaluate(() =>
+          Array.from(document.querySelectorAll('iframe'))
+            .map((el) => (el.getAttribute('src') ?? '').trim())
+            .filter(Boolean)
+        )
+        .catch(() => [] as string[])
+      const childFrameUrls = page
+        .frames()
+        .filter((frame) => frame !== page.mainFrame())
+        .map((frame) => frame.url())
+      if (hasCrossOriginIframeSrc(page.url(), [...iframeSrcs, ...childFrameUrls])) {
+        await waitWithAbort(crossOriginIframeDelayMs, signal)
+      }
+    }
 
     // Wait for fonts and scroll incrementally to the true bottom with behavior: 'instant'
     // so scroll-reveal effects (IntersectionObserver / AOS / GSAP) and lazy images trigger reliably.
@@ -666,6 +705,7 @@ export async function runVrtComparison(
                 settings.pageTimeoutMs,
                 settings.fixedElementsMode,
                 row.actions ?? [],
+                settings.crossOriginIframeDelayMs,
                 signal
               ),
               captureFullPage(
@@ -674,6 +714,7 @@ export async function runVrtComparison(
                 settings.pageTimeoutMs,
                 settings.fixedElementsMode,
                 row.actions ?? [],
+                settings.crossOriginIframeDelayMs,
                 signal
               )
             ])

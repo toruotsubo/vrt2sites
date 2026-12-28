@@ -39,6 +39,7 @@
     "maxPages": "最大クロール数 (サイト毎)",
     "maxDepth": "最大クロール階層",
     "pageTimeout": "ページタイムアウト (ms)",
+    "crossOriginIframeDelayMs": "別ドメインsrcのiframeがある場合の検査遅延 (ms)",
     "fixedElementsMode": "position: fixed / sticky の扱い",
     "fixedModeKeep": "そのまま（標準）",
     "fixedModeUnfix": "固定解除（スクロール追従を解除）",

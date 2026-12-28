@@ -145,7 +145,14 @@ export function sanitizeVrtSettings(raw: Partial<VrtSettings> | undefined | null
     maxDepth: clampFiniteNumber(src.maxDepth, DEFAULT_VRT_SETTINGS.maxDepth, 0, 10, true),
     pageTimeoutMs: clampFiniteNumber(src.pageTimeoutMs, DEFAULT_VRT_SETTINGS.pageTimeoutMs, 3000, 120000, true),
     fixedElementsMode,
-    ignoreHttpsErrors: Boolean(src.ignoreHttpsErrors)
+    ignoreHttpsErrors: Boolean(src.ignoreHttpsErrors),
+    crossOriginIframeDelayMs: clampFiniteNumber(
+      src.crossOriginIframeDelayMs,
+      DEFAULT_VRT_SETTINGS.crossOriginIframeDelayMs,
+      0,
+      10000,
+      true
+    )
   }
 }
 
@@ -436,6 +443,46 @@ export function getDistinctDomainLabels(urlA: string, urlB: string): [string, st
     return [`${labelA}_siteA`, `${labelB}_siteB`]
   }
   return [labelA, labelB]
+}
+
+/**
+ * Checks whether any iframe src / child frame URL resolves to a different origin (domain/port/scheme)
+ * than the parent page URL. Ignores non-HTTP(S) schemes such as about:blank, data:, blob:, javascript:.
+ */
+export function hasCrossOriginIframeSrc(
+  pageUrl: string,
+  iframeSrcs: readonly string[]
+): boolean {
+  if (iframeSrcs.length === 0) {
+    return false
+  }
+  let baseUrl: URL
+  try {
+    baseUrl = new URL(pageUrl)
+  } catch {
+    return false
+  }
+
+  for (const rawSrc of iframeSrcs) {
+    const trimmed = (rawSrc ?? '').trim()
+    if (!trimmed) {
+      continue
+    }
+    let resolved: URL
+    try {
+      resolved = new URL(trimmed, baseUrl)
+    } catch {
+      continue
+    }
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') {
+      continue
+    }
+    if (resolved.origin !== baseUrl.origin) {
+      return true
+    }
+  }
+
+  return false
 }
 
 /**

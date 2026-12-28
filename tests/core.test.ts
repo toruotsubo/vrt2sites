@@ -25,6 +25,7 @@ import {
   applyExcludedDirectoriesToRows,
   extractBaseDirectory,
   getDistinctDomainLabels,
+  hasCrossOriginIframeSrc,
   isPathExcluded,
   isWithinBaseDirectory,
   normalizeUrlPath,
@@ -587,6 +588,21 @@ function runUnitTests(): void {
     ),
     true
   )
+
+  // 13. Cross-origin iframe delay setting sanitization & origin detection
+  assert.equal(DEFAULT_VRT_SETTINGS.crossOriginIframeDelayMs, 0)
+  assert.equal(sanitizeVrtSettings({ crossOriginIframeDelayMs: -300 }).crossOriginIframeDelayMs, 0)
+  assert.equal(sanitizeVrtSettings({ crossOriginIframeDelayMs: 25000 }).crossOriginIframeDelayMs, 10000)
+  assert.equal(sanitizeVrtSettings({ crossOriginIframeDelayMs: 1500.6 }).crossOriginIframeDelayMs, 1501)
+  assert.equal(sanitizeVrtSettings({ crossOriginIframeDelayMs: Number.NaN }).crossOriginIframeDelayMs, 0)
+
+  assert.equal(hasCrossOriginIframeSrc('https://example.com/page', []), false)
+  assert.equal(hasCrossOriginIframeSrc('https://example.com/page', ['/embed.html', 'https://example.com/other']), false)
+  assert.equal(hasCrossOriginIframeSrc('https://example.com/page', ['about:blank', 'data:text/html,hi', 'javascript:void(0)']), false)
+  assert.equal(hasCrossOriginIframeSrc('https://example.com/page', ['https://other.example.org/widget']), true)
+  assert.equal(hasCrossOriginIframeSrc('https://example.com/page', ['https://sub.example.com/widget']), true)
+  assert.equal(hasCrossOriginIframeSrc('https://example.com/page', ['//cdn.other.net/frame']), true)
+  assert.equal(hasCrossOriginIframeSrc('http://127.0.0.1:4101/page', ['http://127.0.0.1:4102/embed']), true)
 
   console.log('[PASS] Unit tests succeeded')
 }
@@ -1617,6 +1633,109 @@ async function runTaskbarActiveErrorAutoClearTest(): Promise<void> {
   console.log('[PASS] Taskbar active-error auto-clear test succeeded')
 }
 
+async function runCrossOriginIframeDelayTest(): Promise<void> {
+  const embedSrv = await startMockServer({
+    '/widget': `<!doctype html><html><head><style>body{margin:0;background:#dc2626;width:300px;height:300px;}</style></head>
+      <body><script>setTimeout(function(){ document.body.style.background = '#16a34a'; }, 1200);</script></body></html>`
+  })
+  const hostSrv = await startMockServer({
+    '/with-cross-iframe': `<!doctype html><html><head><title>Cross Iframe</title><style>body{margin:0;background:#ffffff;}</style></head>
+      <body><iframe src="http://127.0.0.1:${embedSrv.port}/widget" style="display:block;width:300px;height:300px;border:0;"></iframe></body></html>`,
+    '/local-frame': `<!doctype html><html><head><style>body{margin:0;background:#2563eb;}</style></head><body>Local</body></html>`,
+    '/same-origin-iframe': `<!doctype html><html><head><title>Same Iframe</title><style>body{margin:0;background:#ffffff;}</style></head>
+      <body><iframe src="/local-frame" style="display:block;width:300px;height:300px;border:0;"></iframe></body></html>`
+  })
+  const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vrt2sites-iframe-delay-'))
+
+  try {
+    const site = {
+      url: `http://127.0.0.1:${hostSrv.port}/`,
+      useBasicAuth: false,
+      username: '',
+      password: ''
+    }
+
+    // 1. Cross-origin iframe page waits crossOriginIframeDelayMs (2000ms) so 1.2s delayed green render is captured
+    const crossRow: AlignedUrlRow = {
+      path: '/with-cross-iframe',
+      devices: ['pc'],
+      siteA: { path: '/with-cross-iframe', fullUrl: `${site.url}with-cross-iframe`, title: 'Cross Iframe', status: 200 },
+      siteB: { path: '/with-cross-iframe', fullUrl: `${site.url}with-cross-iframe`, title: 'Cross Iframe', status: 200 },
+      existsInBoth: true,
+      checked: true,
+      pc: { status: 'pending' },
+      sp: { status: 'skipped' }
+    }
+    const crossStart = Date.now()
+    const crossRes = await runVrtComparison(
+      {
+        siteA: site,
+        siteB: site,
+        rows: [crossRow],
+        outputDir,
+        settings: {
+          ...DEFAULT_VRT_SETTINGS,
+          pageTimeoutMs: 15000,
+          crossOriginIframeDelayMs: 2000
+        }
+      },
+      () => undefined,
+      new AbortController().signal
+    )
+    const crossElapsed = Date.now() - crossStart
+    assert.ok(crossElapsed >= 1900, `Expected at least ~2000ms delay for cross-origin iframe, took ${crossElapsed}ms`)
+    assert.equal(crossRes.summary.pcOk, 1)
+
+    const configText = await fs.readFile(crossRes.configPath, 'utf-8')
+    assert.ok(configText.includes('crossOriginIframeDelayMs: 2000'), 'Expected crossOriginIframeDelayMs in vrt.config.ts')
+
+    const shotBuf = await fs.readFile(path.join(crossRes.screenshotsDir, 'with-cross-iframe_pc.png'))
+    const shotPng = PNG.sync.read(shotBuf)
+    const pixelIdx = (shotPng.width * 100 + 100) << 2
+    const r = shotPng.data[pixelIdx]
+    const g = shotPng.data[pixelIdx + 1]
+    const b = shotPng.data[pixelIdx + 2]
+    assert.ok(g > 150 && r < 80, `Expected iframe to render green (#16a34a) after 2000ms delay, got rgb(${r},${g},${b})`)
+
+    // 2. Same-origin iframe page must NOT wait 8000ms
+    const sameRow: AlignedUrlRow = {
+      path: '/same-origin-iframe',
+      devices: ['pc'],
+      siteA: { path: '/same-origin-iframe', fullUrl: `${site.url}same-origin-iframe`, title: 'Same Iframe', status: 200 },
+      siteB: { path: '/same-origin-iframe', fullUrl: `${site.url}same-origin-iframe`, title: 'Same Iframe', status: 200 },
+      existsInBoth: true,
+      checked: true,
+      pc: { status: 'pending' },
+      sp: { status: 'skipped' }
+    }
+    const sameStart = Date.now()
+    const sameRes = await runVrtComparison(
+      {
+        siteA: site,
+        siteB: site,
+        rows: [sameRow],
+        outputDir,
+        settings: {
+          ...DEFAULT_VRT_SETTINGS,
+          pageTimeoutMs: 15000,
+          crossOriginIframeDelayMs: 8000
+        }
+      },
+      () => undefined,
+      new AbortController().signal
+    )
+    const sameElapsed = Date.now() - sameStart
+    assert.equal(sameRes.summary.pcOk, 1)
+    assert.ok(sameElapsed < 6500, `Expected same-origin iframe page to skip 8000ms delay, took ${sameElapsed}ms`)
+
+    console.log('[PASS] Cross-origin iframe inspection delay test succeeded')
+  } finally {
+    await fs.rm(outputDir, { recursive: true, force: true }).catch(() => undefined)
+    embedSrv.server.close()
+    hostSrv.server.close()
+  }
+}
+
 async function main(): Promise<void> {
   runUnitTests()
   await runTaskbarActiveErrorAutoClearTest()
@@ -1628,6 +1747,7 @@ async function main(): Promise<void> {
   await runJsonPagesAndActionsTest()
   await runExcludeDirectoriesTest()
   await runNavigationInterruptionRecoveryTest()
+  await runCrossOriginIframeDelayTest()
 }
 
 main().catch((err) => {

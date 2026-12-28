@@ -39,6 +39,7 @@
     "maxPages": "Max Pages (per site)",
     "maxDepth": "Max Crawl Depth",
     "pageTimeout": "Page Timeout (ms)",
+    "crossOriginIframeDelayMs": "Delay for cross-origin iframe pages (ms)",
     "fixedElementsMode": "position: fixed / sticky handling",
     "fixedModeKeep": "Keep (default)",
     "fixedModeUnfix": "Unfix (disable sticky scrolling)",

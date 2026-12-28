@@ -81,11 +81,17 @@ export function SidebarNav({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const isBusy = isCrawling || isRunningVrt
 
-  const updateNumberSetting = (key: keyof VrtSettings, raw: string, min: number, max: number) => {
+  const updateNumberSetting = (
+    key: keyof VrtSettings,
+    raw: string,
+    min: number,
+    max: number,
+    integer = false
+  ) => {
     const num = Number(raw)
     if (Number.isNaN(num)) return
     const clamped = Math.min(max, Math.max(min, num))
-    onSettingsChange({ ...settings, [key]: clamped })
+    onSettingsChange({ ...settings, [key]: integer ? Math.round(clamped) : clamped })
   }
 
   return (
@@ -457,6 +463,24 @@ export function SidebarNav({
                 disabled={isBusy}
                 value={settings.pageTimeoutMs}
                 onChange={(e) => updateNumberSetting('pageTimeoutMs', e.target.value, 3000, 120000)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="setting-iframe-delay" className="text-xs leading-snug">
+                {t('settings.crossOriginIframeDelayMs')}
+              </Label>
+              <Input
+                id="setting-iframe-delay"
+                type="number"
+                step={500}
+                min={0}
+                max={10000}
+                disabled={isBusy}
+                value={settings.crossOriginIframeDelayMs}
+                onChange={(e) =>
+                  updateNumberSetting('crossOriginIframeDelayMs', e.target.value, 0, 10000, true)
+                }
               />
             </div>
 
