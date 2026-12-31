@@ -6,8 +6,8 @@
   "nav": {
     "fetchUrls": "URL取得",
     "fetchingUrls": "URL取得中...",
-    "loadPagesJson": "JSON読込",
-    "loadPagesJsonHint": "UI操作が必要な場合の指定を行えます。",
+    "loadPagesJson": "UI操作指定",
+    "loadPagesJsonHint": "ボタンなどの操作が必要な場合、JSONで指定を行えます。",
     "downloadSampleJson": "サンプルJSONをダウンロード",
     "excludeDirsLabel": "除外ディレクトリ",
     "excludeDirsPlaceholder": "/blog/\n/news/（1行に1つ入力）",
@@ -82,9 +82,9 @@
     "noTitle": "(タイトルなし)",
     "jsonPendingTitle": "(JSON定義)",
     "emptyTitle": "まだURLが取得されていません",
-    "emptyDescription": "比較したい2つのサイトURLを入力し、「URL取得」または「JSON読込」を実行するとページ一覧がここに表示されます。",
+    "emptyDescription": "比較したい2つのサイトURLを入力し、「URL取得」または「UI操作指定」を実行するとページ一覧がここに表示されます。",
     "emptyCta": "URL取得",
-    "emptyJsonCta": "JSON読込",
+    "emptyJsonCta": "UI操作指定",
     "loadingTitle": "サイト内のページを収集中..."
   },
   "modal": {

@@ -3,13 +3,12 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
-  nativeImage,
   Notification,
   session,
   shell,
   type IpcMainInvokeEvent
 } from 'electron'
-import { existsSync, statSync } from 'fs'
+import { existsSync } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -27,7 +26,6 @@ import { TaskbarProgressController } from './taskbarProgress'
 import { runVrtComparison, validateOutputDirectory } from './vrtRunner'
 
 const APP_USER_MODEL_ID = 'com.vrt2sites.app'
-const PORTABLE_APP_USER_MODEL_ID = 'com.vrt2sites.app.portable'
 
 let mainWindow: BrowserWindow | null = null
 let activeCrawlController: AbortController | null = null
@@ -125,31 +123,11 @@ function handleTrustedIpc<TArgs extends unknown[], TResult>(
   })
 }
 
-function resolvePortableExecutablePath(): string | undefined {
-  const portableExe = process.env.PORTABLE_EXECUTABLE_FILE?.trim()
-  if (!portableExe || portableExe.includes('"')) {
-    return undefined
-  }
-  const resolved = path.resolve(portableExe)
-  if (!resolved.toLowerCase().endsWith('.exe')) {
-    return undefined
-  }
-  try {
-    if (statSync(resolved).isFile()) {
-      return resolved
-    }
-  } catch {
-    // Ignore inaccessible path
-  }
-  return undefined
-}
-
 function resolveAppUserModelId(): string {
-  if (!app.isPackaged) {
+  // Dev and portable builds have no Start Menu shortcut registered for a custom AUMID;
+  // using process.execPath lets Windows resolve the icon directly from the window/executable.
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_FILE) {
     return process.execPath
-  }
-  if (process.env.PORTABLE_EXECUTABLE_FILE) {
-    return PORTABLE_APP_USER_MODEL_ID
   }
   return APP_USER_MODEL_ID
 }
@@ -166,22 +144,6 @@ function resolveIconPath(preferIco: boolean): string | undefined {
       if (existsSync(candidate)) {
         return candidate
       }
-    }
-  }
-  return undefined
-}
-
-function loadWindowIcon(): Electron.NativeImage | undefined {
-  const preferred = resolveIconPath(process.platform === 'win32')
-  const fallback = resolveIconPath(false)
-  const candidates = [preferred, fallback].filter(
-    (p, i, arr): p is string => Boolean(p) && arr.indexOf(p) === i
-  )
-
-  for (const iconPath of candidates) {
-    const image = nativeImage.createFromPath(iconPath)
-    if (!image.isEmpty()) {
-      return image
     }
   }
   return undefined
@@ -242,13 +204,13 @@ function notifyIfInactive(body: string): void {
 }
 
 function createWindow(): void {
-  const windowIcon = loadWindowIcon()
+  const windowIconPath = resolveIconPath(process.platform === 'win32')
   mainWindow = new BrowserWindow({
     width: 1366,
     height: 768,
     minWidth: 1024,
     minHeight: 700,
-    ...(windowIcon ? { icon: windowIcon } : {}),
+    ...(windowIconPath ? { icon: windowIconPath } : {}),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -258,24 +220,6 @@ function createWindow(): void {
       sandbox: true
     }
   })
-
-  if (process.platform === 'win32') {
-    if (windowIcon) {
-      mainWindow.setIcon(windowIcon)
-    }
-    if (app.isPackaged && process.env.PORTABLE_EXECUTABLE_FILE) {
-      const portableExe = resolvePortableExecutablePath()
-      const icoPath = resolveIconPath(true)
-      const appIconPath = portableExe ?? icoPath ?? process.execPath
-      mainWindow.setAppDetails({
-        appId: PORTABLE_APP_USER_MODEL_ID,
-        appIconPath,
-        appIconIndex: 0,
-        ...(portableExe ? { relaunchCommand: `"${portableExe}"` } : {}),
-        relaunchDisplayName: app.getName()
-      })
-    }
-  }
 
   // Block unauthorized popups, webviews, and external navigations in the app window
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

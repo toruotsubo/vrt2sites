@@ -6,8 +6,8 @@
   "nav": {
     "fetchUrls": "Fetch URLs",
     "fetchingUrls": "Fetching URLs...",
-    "loadPagesJson": "Load JSON",
-    "loadPagesJsonHint": "Specify pages that require UI interactions.",
+    "loadPagesJson": "UI Actions",
+    "loadPagesJsonHint": "Specify interactions such as button clicks via JSON.",
     "downloadSampleJson": "Download sample JSON",
     "excludeDirsLabel": "Excluded Directories",
     "excludeDirsPlaceholder": "/blog/\n/news/ (one per line)",
@@ -82,9 +82,9 @@
     "noTitle": "(No title)",
     "jsonPendingTitle": "(Defined via JSON)",
     "emptyTitle": "No URLs loaded yet",
-    "emptyDescription": "Enter both site URLs and click \"Fetch URLs\" or \"Load JSON\" to populate the page list here.",
+    "emptyDescription": "Enter both site URLs and click \"Fetch URLs\" or \"UI Actions\" to populate the page list here.",
     "emptyCta": "Fetch URLs",
-    "emptyJsonCta": "Load JSON",
+    "emptyJsonCta": "UI Actions",
     "loadingTitle": "Collecting pages from sites..."
   },
   "modal": {
